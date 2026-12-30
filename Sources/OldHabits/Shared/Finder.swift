@@ -69,7 +69,7 @@ enum Finder {
         guard let property = question.coerce(toDescriptorType: typeObjectSpecifier),
               let text = try send("getd", about: property, wait: 5).paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
               let url = URL(string: text), url.isFileURL else { throw Failure(why: "Finder didn't say where one of the files is.") }
-        return url.path(percentEncoded: false)
+        return pathFromFinder(url.path(percentEncoded: false))
     }
 
     /// nil when a file can't be pasted there.

@@ -106,11 +106,17 @@ public func pathOnDisk(finderName: String, in folder: String) -> String {
     path(of: finderName.replacingOccurrences(of: "/", with: ":"), in: folder)
 }
 
+/// On macOS 15 Finder can write a path as /.nofollow/Users/me/Desktop. It is the same place, but given back to Finder it
+/// counts as part of the system, and moving a file from there takes a password.
+public func pathFromFinder(_ path: String) -> String {
+    path.hasPrefix("/.nofollow/") ? String(path.dropFirst("/.nofollow".count)) : path
+}
+
 /// Which file is really selected. Finder can be asked in two ways, and each can be wrong: by name, two disks with the
 /// same name look alike, and `resolved` has followed a symlink to the file it points to. nil when they don't fit.
 public func selected(byName: String, resolved: String?, sameFile: Bool, isSymlink: Bool, disksLookAlike: Bool) -> String? {
     guard let resolved else { return disksLookAlike ? nil : byName }
-    if sameFile { return byName }
+    if sameFile { return isSymlink ? byName : resolved }
     return !isSymlink && name(of: byName) == name(of: resolved) ? resolved : nil
 }
 

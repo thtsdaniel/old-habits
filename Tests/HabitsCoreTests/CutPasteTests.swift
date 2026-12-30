@@ -130,6 +130,16 @@ private func back(_ moved: [Moved], there: Set<String>) -> TakeBack { takeBack(m
 @Test func aSymlinkIsTakenAndNotWhatItPointsTo() {
     #expect(selected(byName: "/a/link", resolved: "/b/real", sameFile: true, isSymlink: true, disksLookAlike: false) == "/a/link")
 }
+/// Given the first one, Finder on macOS 15 asks for a password to move your own file.
+@Test func whenBothLeadToTheFileThePathOfMacOSIsUsed() {
+    #expect(selected(byName: "/.nofollow/a/x", resolved: "/a/x", sameFile: true, isSymlink: false, disksLookAlike: false) == "/a/x")
+}
+@Test func finderPathsLoseTheirPrefix() {
+    #expect(pathFromFinder("/.nofollow/Users/me/Desktop/") == "/Users/me/Desktop/")
+    #expect(pathFromFinder("/Users/me/.nofollow/a") == "/Users/me/.nofollow/a")
+    #expect(pathFromFinder("/.nofollowing/a") == "/.nofollowing/a")
+    #expect(pathFromFinder("/") == "/")
+}
 /// Two camera cards called Untitled: by name the file is on the wrong one.
 @Test func onTwoDisksWithOneNameTheRealFileWins() {
     #expect(selected(byName: "/Volumes/Untitled/1.jpg", resolved: "/Volumes/Untitled 1/1.jpg", sameFile: false, isSymlink: false, disksLookAlike: true)

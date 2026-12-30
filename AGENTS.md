@@ -70,6 +70,7 @@ Version number: `VERSION`.
 - An app that hides on the red button cannot be counted afterwards, so its windows are counted on mouse down.
 - A program started from a shell borrows the permissions of the app the shell runs in. To test without permissions, start an app through the system, as LiveCheck does.
 - Moving a file out of iCloud Drive, and that can be the Desktop, makes Finder ask first. `Mover` just waits. After a Cancel, Finder says all went well and the file is still there.
+- On macOS 15 Finder can write a path as `/.nofollow/Users/...`. Given back to Finder, that takes a password. `pathFromFinder` removes it.
 - Finder's `selection as alias list` turns a symlink into the file it points to, and its references by name mix up two disks with the same name. `Finder.selection()` asks both ways and compares.
 - Finder answers questions about single files slowly, a few hundred take seconds. Ask per folder.
 - When one of many files can't move, Finder moves the rest and only says that something failed. To another disk it copies and leaves the original. `Mover` looks at the disk afterwards to tell.
