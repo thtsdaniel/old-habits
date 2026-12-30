@@ -36,6 +36,8 @@ let cases = [
     Case(way: "menu bar app closes its panel", quits: false),
     Case(way: "click, on the keep running list", quits: false),
 ]
+// Every line at once, so the log on GitHub says when each thing happened.
+setvbuf(stdout, nil, _IOLBF, 0)
 let here = URL(filePath: CommandLine.arguments[0]).deletingLastPathComponent()
 let wanted = Array(CommandLine.arguments.dropFirst())
 let work = FileManager.default.temporaryDirectory.appending(path: "old-habits-check-\(UUID().uuidString)")
@@ -114,8 +116,9 @@ func click(_ x: Double, _ y: Double, pid: pid_t) -> Bool {
     return true
 }
 
-func finder(_ line: String) -> String {
-    NSAppleScript(source: "with timeout of 5 seconds\ntell application \"Finder\" to \(line)\nend timeout")?.executeAndReturnError(nil).stringValue ?? ""
+func finder(_ line: String) -> String { script("tell application \"Finder\" to \(line)") }
+func script(_ lines: String) -> String {
+    NSAppleScript(source: "with timeout of 5 seconds\n\(lines)\nend timeout")?.executeAndReturnError(nil).stringValue ?? ""
 }
 
 func look(_ element: AXUIElement, _ name: String) -> AnyObject? {
@@ -223,11 +226,28 @@ final class FinderCheck {
         return good
     }
     func show(_ folder: URL) { _ = finder("set target of Finder window 1 to (POSIX file \"\(folder.path)\" as alias)"); wait(0.7) }
-    /// By name in its folder, because `as alias` would select what a symlink points to.
+    /// By name in its folder, because `as alias` would select what a symlink points to. Finder can be a moment behind the
+    /// disk, so it is told to look and asked again until it has them all.
     func select(_ files: URL...) {
         let items = files.map { "item \"\($0.lastPathComponent)\" of (POSIX file \"\($0.deletingLastPathComponent().path)\" as alias)" }
-        _ = finder("select {\(items.joined(separator: ", "))}")
-        wait(0.7)
+        var selected = ""
+        let done = soon {
+            _ = finder("update (POSIX file \"\(files[0].deletingLastPathComponent().path)\" as alias)")
+            _ = finder("select {\(items.joined(separator: ", "))}")
+            wait(0.3)
+            selected = script("""
+            tell application "Finder"
+                set names to ""
+                repeat with one in (get selection)
+                    set names to names & name of one & "/"
+                end repeat
+                return names
+            end tell
+            """)
+            return Set(selected.split(separator: "/").map(String.init)) == Set(files.map(\.lastPathComponent))
+        }
+        if !done { report(false, "Finder did not select \(files.map(\.lastPathComponent)), but \"\(selected)\"") }
+        wait(0.4)
     }
 }
 
@@ -397,9 +417,10 @@ func checkSticks() {
         check.press(7, .maskControl)
         check.show(stick)
         check.press(9, .maskControl)
-        check.report(soon { areIn(stick) && isEmpty(from) }, "a folder and a file move to \(format)")
+        // The slowest Mac on GitHub needs more than 10 seconds for some of these.
+        check.report(soon(within: 40) { areIn(stick) && isEmpty(from) }, "a folder and a file move to \(format)")
         check.press(6, .maskControl)
-        check.report(soon { areIn(from) && isEmpty(stick) }, "and Ctrl+Z brings them back")
+        check.report(soon(within: 40) { areIn(from) && isEmpty(stick) }, "and Ctrl+Z brings them back from \(format)")
     }
 }
 

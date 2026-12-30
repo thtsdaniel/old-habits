@@ -55,7 +55,7 @@ jobs:
         with:
           name: programs
       - name: Run Old Habits against the throwaway app
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: |
           sw_vers
           tar -xf programs.tar
