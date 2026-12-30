@@ -54,17 +54,33 @@ public enum Outcome: Equatable, Sendable {
     case moved
     /// It is on another disk now, and Finder left the original where it was.
     case copied
-    /// Something arrived on another disk, but Finder wasn't happy, so it may be half a copy. Both stay.
+    /// Something arrived on another disk, but it may be half a copy. Both stay.
     case inBoth
     case stayed
 }
 
+/// What a file or folder looks like from the outside. Looking inside would take a permission.
+public struct Facts: Equatable, Sendable {
+    let isFile: Bool, size: Int64, born: Double, changed: Double
+    public init(isFile: Bool, size: Int64, born: Double, changed: Double) {
+        self.isFile = isFile; self.size = size; self.born = born; self.changed = changed
+    }
+}
+
+/// Finder says all went well when somebody stops a copy halfway, and leaves what it has. But it gives a copy the dates of
+/// the original only at the very end. Until then the copy is born on 24 January 1984.
+public func isWhole(_ copy: Facts, copyOf original: Facts) -> Bool {
+    func isBusy(_ facts: Facts) -> Bool { abs(facts.born - 443_779_200) < 24 * 60 * 60 }
+    // USB sticks can keep time in steps of two seconds.
+    return abs(copy.changed - original.changed) <= 2 && (!original.isFile || copy.size == original.size) && (!isBusy(copy) || isBusy(original))
+}
+
 /// The original of a copied file goes in the Bin next, so "copied" needs every sign to agree. The name has to have
 /// been free before, or `arrived` says nothing.
-public func outcome(original: Presence, arrived: Presence, finderIsHappy: Bool, sameDisk: Bool) -> Outcome {
+public func outcome(original: Presence, arrived: Presence, finderIsHappy: Bool, isWhole: Bool, sameDisk: Bool) -> Outcome {
     switch (original, arrived) {
     case (.gone, .there): .moved
-    case (.there, .there) where !sameDisk: finderIsHappy ? .copied : .inBoth
+    case (.there, .there) where !sameDisk: finderIsHappy && isWhole ? .copied : .inBoth
     // Not allowed to look at one of the two, so all there is to go on is Finder's word.
     case (.unknown, .there), (.unknown, .unknown), (.gone, .unknown): finderIsHappy ? .moved : .stayed
     default: .stayed
@@ -125,12 +141,15 @@ public func selected(byName: String, resolved: String?, sameFile: Bool, isSymlin
 /// What the person sees after a cut, because Finder itself shows nothing.
 public func cutNote(_ files: [String]) -> String { files.count == 1 ? "\(inWords(files)) is cut" : "\(inWords(files)) are cut" }
 
-/// Said when copies were made and the originals are still there.
-public func copiesNote(_ files: [String], onNetworkDisk: Bool) -> String {
-    let one = files.count == 1, originals = one ? "The original is still where it was" : "The originals are still where they were"
-    return onNetworkDisk
-        ? "\(inWords(files)) \(one ? "was" : "were") copied and not moved. \(originals), because a network disk has no Bin."
-        : "\(inWords(files)) \(one ? "is" : "are") in both places now. \(originals), and the \(one ? "copy" : "copies") may not be complete."
+/// Said when copies were made and the originals are still there. After Ctrl+Z the "original" is the one to get rid of.
+public func copiesNote(_ files: [String], onNetworkDisk: Bool, undoing: Bool = false) -> String {
+    let one = files.count == 1, what = inWords(files), originals = one ? "The original is still where it was" : "The originals are still where they were"
+    switch (onNetworkDisk, undoing) {
+    case (true, false): return "\(what) \(one ? "was" : "were") copied and not moved. \(originals), because a network disk has no Bin."
+    case (false, false): return "\(what) \(one ? "is" : "are") in both places now. \(originals), and the \(one ? "copy" : "copies") may not be complete."
+    case (true, true): return "\(what) \(one ? "is back where it was. The one" : "are back where they were. The ones") on the network disk \(one ? "is" : "are") still there too, because that disk has no Bin."
+    case (false, true): return "\(what) \(one ? "is" : "are") in both places now, and what came back may not be complete."
+    }
 }
 
 private func inWords(_ files: [String]) -> String {

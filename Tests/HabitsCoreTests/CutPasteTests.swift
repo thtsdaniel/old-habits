@@ -89,26 +89,44 @@ private func isProblem(_ paste: Paste) -> Bool { if case .problem = paste { true
 }
 
 @Test func movedAndCopiedAreToldApart() {
-    #expect(outcome(original: .gone, arrived: .there, finderIsHappy: true, sameDisk: true) == .moved)
-    #expect(outcome(original: .there, arrived: .there, finderIsHappy: true, sameDisk: false) == .copied)
-    #expect(outcome(original: .there, arrived: .gone, finderIsHappy: true, sameDisk: false) == .stayed)
+    #expect(outcome(original: .gone, arrived: .there, finderIsHappy: true, isWhole: true, sameDisk: true) == .moved)
+    #expect(outcome(original: .there, arrived: .there, finderIsHappy: true, isWhole: true, sameDisk: false) == .copied)
+    #expect(outcome(original: .there, arrived: .gone, finderIsHappy: true, isWhole: true, sameDisk: false) == .stayed)
 }
 /// "Copied" puts the original in the Bin, so anything short of certain has to be something else.
 @Test func theOriginalOnlyGoesWhenTheCopyIsCertain() {
-    #expect(outcome(original: .there, arrived: .there, finderIsHappy: false, sameDisk: false) == .inBoth)
-    #expect(outcome(original: .there, arrived: .there, finderIsHappy: false, sameDisk: true) == .stayed)
-    #expect(outcome(original: .there, arrived: .there, finderIsHappy: true, sameDisk: true) == .stayed)
-    #expect(outcome(original: .there, arrived: .unknown, finderIsHappy: true, sameDisk: false) != .copied)
-    #expect(outcome(original: .unknown, arrived: .there, finderIsHappy: true, sameDisk: false) != .copied)
+    #expect(outcome(original: .there, arrived: .there, finderIsHappy: false, isWhole: true, sameDisk: false) == .inBoth)
+    #expect(outcome(original: .there, arrived: .there, finderIsHappy: false, isWhole: true, sameDisk: true) == .stayed)
+    #expect(outcome(original: .there, arrived: .there, finderIsHappy: true, isWhole: true, sameDisk: true) == .stayed)
+    #expect(outcome(original: .there, arrived: .unknown, finderIsHappy: true, isWhole: true, sameDisk: false) != .copied)
+    #expect(outcome(original: .unknown, arrived: .there, finderIsHappy: true, isWhole: true, sameDisk: false) != .copied)
+}
+/// Finder says all went well when somebody stops it halfway.
+@Test func halfACopyIsNoCopy() {
+    #expect(outcome(original: .there, arrived: .there, finderIsHappy: true, isWhole: false, sameDisk: false) == .inBoth)
+}
+/// What Finder on macOS 27.3 left on real disks, finished and stopped.
+@Test func aWholeCopyHasTheDatesOfTheOriginal() {
+    let born = 1_600_000_001.5, changed = 1_600_001_001.5, now = 1_798_669_046.871, busy = 443_779_200.0
+    let folder = Facts(isFile: false, size: 144_096, born: born, changed: changed), file = Facts(isFile: true, size: 3000, born: born, changed: changed)
+    #expect(isWhole(folder, copyOf: folder), "APFS")
+    #expect(isWhole(Facts(isFile: false, size: 4096, born: born - 1.5, changed: changed - 1.5), copyOf: folder), "FAT32 keeps even seconds and has its own idea of a folder's size")
+    #expect(isWhole(Facts(isFile: true, size: 3000, born: 0, changed: changed), copyOf: file), "a disk that knows no birthdays")
+    #expect(!isWhole(Facts(isFile: false, size: 78_688, born: busy, changed: now), copyOf: folder), "stopped halfway")
+    #expect(!isWhole(Facts(isFile: false, size: 144_096, born: busy, changed: changed), copyOf: folder), "still marked as busy")
+    #expect(!isWhole(Facts(isFile: true, size: 0, born: born, changed: changed), copyOf: file), "nothing in it")
+    #expect(!isWhole(Facts(isFile: false, size: 144_096, born: born, changed: now), copyOf: folder), "other dates, so nobody knows")
+    let old = Facts(isFile: true, size: 3000, born: busy, changed: busy)
+    #expect(isWhole(old, copyOf: old), "Apple gives that date to files of its own as well")
 }
 @Test func whereWeMayNotLookFinderIsBelieved() {
-    #expect(outcome(original: .unknown, arrived: .unknown, finderIsHappy: true, sameDisk: true) == .moved)
-    #expect(outcome(original: .gone, arrived: .unknown, finderIsHappy: true, sameDisk: true) == .moved)
-    #expect(outcome(original: .unknown, arrived: .there, finderIsHappy: true, sameDisk: true) == .moved)
-    #expect(outcome(original: .unknown, arrived: .unknown, finderIsHappy: false, sameDisk: true) == .stayed)
+    #expect(outcome(original: .unknown, arrived: .unknown, finderIsHappy: true, isWhole: true, sameDisk: true) == .moved)
+    #expect(outcome(original: .gone, arrived: .unknown, finderIsHappy: true, isWhole: true, sameDisk: true) == .moved)
+    #expect(outcome(original: .unknown, arrived: .there, finderIsHappy: true, isWhole: true, sameDisk: true) == .moved)
+    #expect(outcome(original: .unknown, arrived: .unknown, finderIsHappy: false, isWhole: true, sameDisk: true) == .stayed)
 }
 @Test func aFileThatLeftIsMovedEvenWhenAnotherOneFailed() {
-    #expect(outcome(original: .gone, arrived: .there, finderIsHappy: false, sameDisk: true) == .moved)
+    #expect(outcome(original: .gone, arrived: .there, finderIsHappy: false, isWhole: true, sameDisk: true) == .moved)
 }
 
 private func back(_ moved: [Moved], there: Set<String>) -> TakeBack { takeBack(moved) { there.contains($0) ? .there : .gone } }
@@ -173,6 +191,11 @@ private func back(_ moved: [Moved], there: Set<String>) -> TakeBack { takeBack(m
     #expect(copiesNote([from + "/a.txt", from + "/b"], onNetworkDisk: true) == "2 items were copied and not moved. The originals are still where they were, because a network disk has no Bin.")
     #expect(copiesNote([from + "/24:12"], onNetworkDisk: false) == "“24/12” is in both places now. The original is still where it was, and the copy may not be complete.")
     #expect(copiesNote([from + "/a.txt", from + "/b"], onNetworkDisk: false) == "2 items are in both places now. The originals are still where they were, and the copies may not be complete.")
+}
+@Test func afterCtrlZTheCopyIsTheOneThatStays() {
+    #expect(copiesNote([to + "/a.txt"], onNetworkDisk: true, undoing: true) == "“a.txt” is back where it was. The one on the network disk is still there too, because that disk has no Bin.")
+    #expect(copiesNote([to + "/a.txt", to + "/b"], onNetworkDisk: true, undoing: true) == "2 items are back where they were. The ones on the network disk are still there too, because that disk has no Bin.")
+    #expect(copiesNote([to + "/a.txt"], onNetworkDisk: false, undoing: true) == "“a.txt” is in both places now, and what came back may not be complete.")
 }
 @Test func theNoteSaysWhatWasCut() {
     #expect(cutNote([from + "/a.txt"]) == "“a.txt” is cut")

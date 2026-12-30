@@ -65,7 +65,7 @@ public struct Closing: Sendable {
             case .maybe:
                 // A menu or a tip goes away by itself, and only then does the wait start. A window doesn't.
                 goneSince = nil
-                return .keepLooking
+                return cause == .redButton && now - began > Self.patience ? .leaveAlone : .keepLooking
             case .open:
                 // Back after being gone, or never gone: not a close.
                 if goneSince != nil || cause == .windowGone { return .leaveAlone }

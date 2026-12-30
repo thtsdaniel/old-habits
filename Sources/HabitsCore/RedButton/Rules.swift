@@ -35,10 +35,11 @@ public func countsAsWindow(layer: Int, size: CGSize, screens: [CGSize]) -> Bool 
 }
 
 /// What else can be a window: one that floats above everything (VLC does that), or one rolled up to its title (Stickies).
-/// Not menu bar icons, which are no higher than the menu bar, nor the strip as wide as the screen that apps keep for it.
-public func mayBeWindow(layer: Int, size: CGSize, screens: [CGSize]) -> Bool {
+/// Not menu bar icons, which are no higher than the menu bar, nor the thin strips that apps keep for it. Those are as wide
+/// as a screen, and it can be one that isn't there any more.
+public func mayBeWindow(layer: Int, size: CGSize) -> Bool {
     guard layer >= 0, size.width >= 40 else { return false }
-    return isOrdinary(layer: layer) ? size.height >= 8 && !screens.contains { size.width >= $0.width } : size.height >= 60
+    return isOrdinary(layer: layer) ? size.height >= 40 || size.height >= 8 && size.width < 1000 : size.height >= 60
 }
 
 /// Whether a press and release was on the red button, in points counted down from the top left of the screen.

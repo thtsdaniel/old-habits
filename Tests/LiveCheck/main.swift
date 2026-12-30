@@ -1,7 +1,7 @@
 import AppKit
 
 // Runs the real Old Habits against throwaway apps and files, with real clicks and keys. Takes the mouse, the front
-// window and the clipboard for about six minutes. Start it with scripts/live-check.sh, from an app that is allowed to
+// window and the clipboard for about eight minutes. Start it with scripts/live-check.sh, from an app that is allowed to
 // control the Mac.
 struct Case {
     let way: String, quits: Bool
@@ -44,8 +44,8 @@ let settings = UserDefaults(suiteName: "io.ghostrev.oldhabits.livecheck")!
 
 func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
 /// Waits until it is true, and says whether it ever was. A Mac on GitHub can take its time.
-func soon(_ isTrue: () -> Bool) -> Bool {
-    let end = Date().addingTimeInterval(10)
+func soon(within seconds: Double = 10, _ isTrue: () -> Bool) -> Bool {
+    let end = Date().addingTimeInterval(seconds)
     while !isTrue() { if Date() > end { return false }; wait(0.2) }
     return true
 }
@@ -154,6 +154,7 @@ final class FinderCheck {
         if good { return }
         failures += 1
         print("  in front: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing"), Finder shows \(folderInFront)")
+        for said in parts(of: habits.processIdentifier).map({ $0.compactMap { look($0, kAXValueAttribute) as? String } }) where !said.isEmpty { print("  Old Habits says: \(said)") }
     }
 
     /// A shortcut, pressed for everybody to hear.
@@ -222,7 +223,12 @@ final class FinderCheck {
         return good
     }
     func show(_ folder: URL) { _ = finder("set target of Finder window 1 to (POSIX file \"\(folder.path)\" as alias)"); wait(0.7) }
-    func select(_ file: URL) { _ = finder("select (POSIX file \"\(file.path)\" as alias)"); wait(0.7) }
+    /// By name in its folder, because `as alias` would select what a symlink points to.
+    func select(_ files: URL...) {
+        let items = files.map { "item \"\($0.lastPathComponent)\" of (POSIX file \"\($0.deletingLastPathComponent().path)\" as alias)" }
+        _ = finder("select {\(items.joined(separator: ", "))}")
+        wait(0.7)
+    }
 }
 
 /// Presses the shortcut, types another folder and checks that Finder went there.
@@ -269,14 +275,8 @@ func run(_ program: String, _ arguments: [String]) -> Bool {
 /// Cuts and pastes on a small disk of its own, so whatever goes in the Bin goes in that disk's Bin and leaves with it.
 func checkCutAndPaste() {
     let check = FinderCheck("cut and paste")
-    let disk = work.appending(path: "disk"), image = work.appending(path: "disk.dmg")
-    try? FileManager.default.createDirectory(at: disk, withIntermediateDirectories: true)
-    guard run("/usr/bin/hdiutil", ["create", "-size", "20m", "-fs", "APFS", "-volname", "Old Habits check", image.path]),
-          run("/usr/bin/hdiutil", ["attach", "-nobrowse", "-mountpoint", disk.path, image.path]) else {
-        check.stop()
-        return check.report(false, "could not make a scratch disk")
-    }
-    defer { check.stop(); wait(0.5); _ = run("/usr/bin/hdiutil", ["detach", "-force", disk.path]) }
+    guard let disk = attachDisk("disk", size: "20m") else { check.stop(); return check.report(false, "could not make a scratch disk") }
+    defer { check.stop(); wait(0.5); detach(disk) }
     let from = disk.appending(path: "from"), to = disk.appending(path: "to"), far = work.appending(path: "another disk")
     for folder in [from, to, far] { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
     func put(_ text: String, _ file: URL) { try? text.write(to: file, atomically: true, encoding: .utf8) }
@@ -337,6 +337,101 @@ func checkCutAndPaste() {
     cut("three.txt", thenShow: far)
     paste()
     check.report(isIn(far, notIn: from, "three.txt"), "a file moves to another disk")
+
+    let real = from.appending(path: "real.txt"), manager = FileManager.default
+    func isThere(_ folder: URL, _ name: String) -> Bool { (try? manager.attributesOfItem(atPath: folder.appending(path: name).path)) != nil }
+    put("new", real)
+    try? manager.createSymbolicLink(at: from.appending(path: "symlink"), withDestinationURL: real)
+    if let bookmark = try? real.bookmarkData(options: .suitableForBookmarkFile) { try? URL.writeBookmarkData(bookmark, to: from.appending(path: "alias")) }
+    cut("alias", thenShow: to)
+    paste()
+    check.report(soon { isThere(to, "alias") && !isThere(from, "alias") } && isThere(from, "real.txt"), "an alias moves, and the file it leads to stays")
+    // Finder would ask for a password, and asked the usual way it names the file the symlink points to.
+    cut("symlink", thenShow: from)
+    check.report(check.answer("OK") && isThere(from, "symlink") && isThere(from, "real.txt"), "a symlink isn't cut")
+    cut("real.txt", thenShow: to)
+    try? manager.createSymbolicLink(at: to.appending(path: "real.txt"), withDestinationURL: from.appending(path: "folder"))
+    paste()
+    check.report(check.answer("OK") && isThere(from, "real.txt"), "a symlink with the same name isn't replaced")
+
+    let folder = from.appending(path: "folder")
+    try? manager.createDirectory(at: folder.appending(path: "inside"), withIntermediateDirectories: true)
+    put("new", folder.appending(path: "inside/four.txt"))
+    try? manager.createSymbolicLink(atPath: folder.appending(path: "symlink").path, withDestinationPath: "inside/four.txt")
+    cut("folder", thenShow: far)
+    paste()
+    check.report(soon { !isThere(from, "folder") } && text(far, "folder/inside/four.txt") == "new" && isThere(far, "folder/symlink"), "a folder moves to another disk with everything in it")
+}
+
+var disksMade = 0
+/// A disk of our own that isn't in anybody's way. Finder calls it by the name given here and mixes up two with the same
+/// one, so not "home" either: macOS has a hidden disk called that. What goes in the Bin there leaves with it.
+func attachDisk(_ name: String, size: String, format: String = "APFS") -> URL? {
+    let disk = work.appending(path: name), image = work.appending(path: name + ".dmg")
+    try? FileManager.default.createDirectory(at: disk, withIntermediateDirectories: true)
+    disksMade += 1
+    let made = run("/usr/bin/hdiutil", ["create", "-size", size, "-fs", format, "-volname", "OHCHECK\(disksMade)", image.path])
+        && run("/usr/bin/hdiutil", ["attach", "-nobrowse", "-mountpoint", disk.path, image.path])
+    return made ? disk : nil
+}
+func detach(_ disk: URL) { _ = run("/usr/bin/hdiutil", ["detach", "-force", disk.path]) }
+
+/// Each format keeps dates in its own way, and by the dates a whole copy is told from half of one.
+func checkSticks() {
+    let check = FinderCheck("USB sticks")
+    guard let home = attachDisk("first disk", size: "20m") else { check.stop(); return check.report(false, "could not make a scratch disk") }
+    var disks = [home]
+    defer { check.stop(); wait(0.5); disks.forEach(detach) }
+    let from = home.appending(path: "from"), folder = from.appending(path: "folder"), file = from.appending(path: "file.txt")
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    for place in [folder.appending(path: "inside.txt"), file] { try? "new".write(to: place, atomically: true, encoding: .utf8) }
+    func areIn(_ place: URL) -> Bool { ["folder/inside.txt", "file.txt"].allSatisfy { (try? String(contentsOf: place.appending(path: $0), encoding: .utf8)) == "new" } }
+    func isEmpty(_ place: URL) -> Bool { !["folder", "file.txt"].contains { FileManager.default.fileExists(atPath: place.appending(path: $0).path) } }
+
+    guard check.open(from) else { return }
+    for format in ["ExFAT", "MS-DOS FAT32", "HFS+"] {
+        guard let stick = attachDisk("stick \(disks.count)", size: "40m", format: format) else { check.report(false, "could not make a disk with \(format)"); continue }
+        disks.append(stick)
+        check.show(from)
+        check.select(folder, file)
+        check.press(7, .maskControl)
+        check.show(stick)
+        check.press(9, .maskControl)
+        check.report(soon { areIn(stick) && isEmpty(from) }, "a folder and a file move to \(format)")
+        check.press(6, .maskControl)
+        check.report(soon { areIn(from) && isEmpty(stick) }, "and Ctrl+Z brings them back")
+    }
+}
+
+/// Stops Finder in the middle of a copy to another disk. It says all went well then, so nothing may go in the Bin.
+func checkStoppedCopy() {
+    let check = FinderCheck("stopped copy")
+    guard let disk = attachDisk("large disk", size: "300m") else { check.stop(); return check.report(false, "could not make a scratch disk") }
+    defer { check.stop(); wait(0.5); detach(disk) }
+    let from = disk.appending(path: "from"), many = from.appending(path: "many"), far = work.appending(path: "stopped"), all = 20_000
+    for folder in [many, far] { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    for number in 0..<all { FileManager.default.createFile(atPath: many.appending(path: "\(number)").path, contents: Data(count: 3000)) }
+    func count(_ folder: URL) -> Int { (try? FileManager.default.contentsOfDirectory(atPath: folder.path).count) ?? 0 }
+    let copy = far.appending(path: "many")
+
+    guard check.open(from) else { return }
+    check.select(many)
+    check.press(7, .maskControl)
+    check.show(far)
+    check.press(9, .maskControl, wait: 0)
+    // The window with the progress bar has one button of its own, next to the bar.
+    let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier ?? 0
+    let stopped = soon(within: 60) {
+        guard count(copy) > 500 else { return false }
+        let inside = parts(of: finder).flatMap { $0 + $0.flatMap { look($0, kAXChildrenAttribute) as? [AXUIElement] ?? [] } }
+        guard inside.contains(where: { look($0, kAXRoleAttribute) as? String == kAXProgressIndicatorRole }),
+              let button = inside.first(where: { look($0, kAXRoleAttribute) as? String == kAXButtonRole && look($0, kAXSubroleAttribute) == nil }) else { return false }
+        return AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
+    }
+    if !stopped, count(copy) == all { return print("  (Finder was done before it could be stopped, so that is not checked)") }
+    check.report(stopped && check.answer("OK"), "after a stop, a message says that the folder is in both places")
+    check.report(count(copy) < all, "the copy was stopped halfway, at \(count(copy)) of \(all) files")
+    check.report(count(many) == all, "the original is still where it was, with everything in it")
 }
 
 /// The Desktop has no window and Recents is no folder, so these are the two places where a paste could go wrong.
@@ -464,7 +559,7 @@ for test in cases where wanted.isEmpty || wanted.contains(where: test.way.contai
     wait(0.6)
 }
 habits.terminate()
-for (name, check) in [("address bar", checkAddressBar), ("cut and paste", checkCutAndPaste), ("desktop and recents", checkDesktopAndRecents), ("cut and paste with Cmd", checkCutWithCmd), ("cmd", checkCmd)] where wanted.isEmpty || wanted.contains(name) { check() }
+for (name, check) in [("address bar", checkAddressBar), ("cut and paste", checkCutAndPaste), ("USB sticks", checkSticks), ("stopped copy", checkStoppedCopy), ("desktop and recents", checkDesktopAndRecents), ("cut and paste with Cmd", checkCutWithCmd), ("cmd", checkCmd)] where wanted.isEmpty || wanted.contains(name) { check() }
 settings.removePersistentDomain(forName: "io.ghostrev.oldhabits.livecheck")
 _ = run("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", ["-u", standIn.path, checked.path, cmd.path])
 try? FileManager.default.removeItem(at: work)

@@ -185,7 +185,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first if you want it to go in here.
 Then run `swift test`, and `scripts/live-check.sh` if it touches windows or clicks.
 
 > [!IMPORTANT]
-> The live check opens throwaway apps and files, clicks and presses keys for real, and uses the clipboard, so leave your Mac alone for about six minutes. The app you run it from needs permission to control the Mac, so it can click. Old Habits itself runs without any.
+> The live check opens throwaway apps and files, clicks and presses keys for real, and uses the clipboard, so leave your Mac alone for about eight minutes. The app you run it from needs permission to control the Mac, so it can click. Old Habits itself runs without any.
 
 ## Licence
 

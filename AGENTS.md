@@ -13,9 +13,9 @@ Swift 6.3 toolchain, SwiftPM (`swift-tools-version: 6.0`), AppKit, the window se
 ```bash
 swift build
 swift test                                 # rules only, no Mac access, under a second
-scripts/live-check.sh                      # real app, real clicks and keys, about six minutes; takes the mouse, front window and clipboard
+scripts/live-check.sh                      # real app, real clicks and keys, about eight minutes; takes the mouse, front window and clipboard
 scripts/live-check.sh "click" "minimises"  # only cases whose name contains one of these
-scripts/live-check.sh "cut and paste"      # the others by their full name: "address bar", "cut and paste with Cmd", "desktop and recents", "cmd"
+scripts/live-check.sh "cut and paste"      # the others by their full name: "address bar", "USB sticks", "stopped copy", "cut and paste with Cmd", "desktop and recents", "cmd"
 scripts/bundle.sh                          # signed app in dist/
 scripts/bundle.sh --install                # also replaces /Applications/Old Habits.app and starts it
 scripts/bundle.sh --universal              # for Apple and Intel Macs
@@ -75,6 +75,8 @@ Version number: `VERSION`.
 - Finder's `selection as alias list` turns a symlink into the file it points to, and its references by name mix up two disks with the same name. `Finder.selection()` asks both ways and compares.
 - Swift compares whole visible characters, so a quote or slash with an accent after it is not found, and a folder name could run a command that way. Quote with `replacingEvery` and split paths with `pathParts`.
 - Finder answers questions about single files slowly, a few hundred take seconds. Ask per folder.
+- Finder says all went well when somebody stops a copy halfway, and leaves what it has. It gives a copy the dates of the original only at the very end, and until then it is born on 24 January 1984. `isWhole` goes by that. Never put an original in the Bin on Finder's word.
+- Finder wants a password to move or replace a symlink, and to another disk it doesn't move one at all and leaves the rest of the batch empty. So a symlink can't be cut.
 - When one of many files can't move, Finder moves the rest and only says that something failed. To another disk it copies and leaves the original. `Mover` looks at the disk afterwards to tell.
 - A shortcut we register is gone for everyone, our own text box too. `FinderShortcuts` lets go while a window of ours has the keyboard.
 - Shortcuts go by letter, not by key position, or Ctrl+Z would sit on Y on a German keyboard.

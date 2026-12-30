@@ -6,19 +6,26 @@ import HabitsCore
 enum Mover {
     struct Result {
         var moved: [Moved] = []
-        /// Whether there are copies now with the originals still in place.
-        var leftCopies = false
+        /// Copied, but the original is on a network disk and stays.
+        var copied: [Moved] = []
+        /// Arrived, perhaps not completely, so the original stays.
+        var unfinished: [Moved] = []
         /// What to tell the person, nil when all is well.
         var problem: String?
         mutating func add(_ sentence: String) { problem = [problem, sentence].compactMap { $0 }.joined(separator: " ") }
     }
 
-    static func move(_ files: [String], to folder: String, replacing old: [String] = []) -> Result {
+    static func move(_ files: [String], to folder: String, replacing old: [String] = [], undoing: Bool = false) -> Result {
         var result = carry(files, to: folder, replacing: old)
-        // The old one went first, to make room. If the new one never came, nobody should have to go looking for it.
-        let binned = old.filter { Presence(at: $0) == .gone }
+        let left = result.copied + result.unfinished
+        // The old one went first, to make room. If the new one never came, or not for certain, nobody should have to go
+        // looking for it.
+        let binned = old.filter { place in Presence(at: place) == .gone || left.contains { $0.to == place } }
         if let first = binned.first {
             result.add(binned.count == 1 ? "The old “\(name(of: first))” is in the Bin." : "\(binned.count) old files are in the Bin.")
+        }
+        for (files, onNetworkDisk) in [(result.unfinished, false), (result.copied, true)] where !files.isEmpty {
+            result.add(copiesNote(files.map(\.from), onNetworkDisk: onNetworkDisk, undoing: undoing))
         }
         return result
     }
@@ -39,26 +46,24 @@ enum Mover {
         let near = Set(files.filter { sameDisk($0, folder) })
         do { try Finder.move(files, to: folder) } catch { tell("", error) }
 
-        var copied: [Moved] = [], inBoth: [String] = []
+        var copied: [Moved] = []
         for file in files {
-            let place = path(of: file, in: folder)
-            switch outcome(original: Presence(at: file), arrived: Presence(at: place), finderIsHappy: happy, sameDisk: near.contains(file)) {
-            case .moved: result.moved.append(Moved(from: file, to: place))
-            case .copied: copied.append(Moved(from: file, to: place))
-            case .inBoth: inBoth.append(file)
+            let trip = Moved(from: file, to: path(of: file, in: folder))
+            let isWhole = if let copy = Facts(at: trip.to), let original = Facts(at: file) { isWhole(copy, copyOf: original) } else { false }
+            switch outcome(original: Presence(at: file), arrived: Presence(at: trip.to), finderIsHappy: happy, isWhole: isWhole, sameDisk: near.contains(file)) {
+            case .moved: result.moved.append(trip)
+            case .copied: copied.append(trip)
+            case .inBoth: result.unfinished.append(trip)
             case .stayed: if happy, result.problem == nil { result.add("“\(name(of: file))” is still where it was.") }
             }
         }
         // To another disk Finder only ever copies. The originals go in the Bin, where they can be had back. Asked for each
         // file, because one cut can hold files from several disks.
         let hasBin = Dictionary(grouping: copied) { Disk.hasBin($0.from) }
+        result.copied = hasBin[false] ?? []
         if let done = hasBin[true] {
             result.moved += done
             do { try Finder.moveToBin(done.map(\.from)) } catch { tell("Everything was copied, but the originals couldn't go in the Bin. ", error) }
-        }
-        for (files, onNetworkDisk) in [(inBoth, false), (hasBin[false, default: []].map(\.from), true)] where !files.isEmpty {
-            result.leftCopies = true
-            result.add(copiesNote(files, onNetworkDisk: onNetworkDisk))
         }
         return result
     }

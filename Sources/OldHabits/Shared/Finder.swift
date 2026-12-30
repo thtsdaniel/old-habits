@@ -38,7 +38,13 @@ enum Finder {
         var folders: [Data: String] = [:]
         return try (1...count).map { number in
             guard let item = chosen.atIndex(number) else { throw Failure(why: "Finder didn't say what is selected.") }
-            let name = try byName(item, &folders), real = resolved?.atIndex(number)?.fileURLValue?.path(percentEncoded: false)
+            let name: String
+            do { name = try byName(item, &folders) } catch {
+                // It looked on the other one.
+                guard Disk.someLookAlike else { throw error }
+                throw Failure(why: "Two of your disks have the same name, and Finder mixes them up. Give one of them another name first.")
+            }
+            let real = resolved?.atIndex(number)?.fileURLValue?.path(percentEncoded: false)
             guard let file = selected(byName: name, resolved: real, sameFile: real.map { Disk.isSameFile(name, $0) } ?? false,
                                       isSymlink: Disk.isSymlink(name), disksLookAlike: disksLookAlike) else {
                 throw Failure(why: "It isn't clear which file “\(HabitsCore.name(of: name))” is.")

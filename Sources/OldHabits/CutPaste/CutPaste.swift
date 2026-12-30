@@ -93,6 +93,10 @@ final class CutPaste: Habit {
         do {
             let files = try Finder.selection()
             guard !files.isEmpty else { return NSSound.beep() }
+            // Finder wants a password for those, and to another disk it doesn't move them at all.
+            if let link = files.first(where: Disk.isSymlink) {
+                return NSAlert.say("Nothing was cut", "“\(name(of: link))” is a symlink, and Finder asks for a password to move one. Select the rest without it.")
+            }
             // On the clipboard as well, like a copy, so copying anything else afterwards cancels the cut.
             clipboard.clearContents()
             clipboard.writeObjects(files.map { NSURL(fileURLWithPath: $0) })
@@ -120,6 +124,9 @@ final class CutPaste: Habit {
                 guard Disk.hasBin(folder) else {
                     return NSAlert.say("Nothing was moved", "There is already a “\(name(of: taken[0]))” there. A network disk has no Bin, so the old one would be gone for good.")
                 }
+                if let link = taken.first(where: { Disk.isSymlink(path(of: $0, in: folder)) }) {
+                    return NSAlert.say("Nothing was moved", "There is already a symlink called “\(name(of: link))” there, and Finder asks for a password to replace one.")
+                }
                 working = true
                 let replaces = shouldReplace(taken, in: folder)
                 working = false
@@ -139,6 +146,9 @@ final class CutPaste: Habit {
 
     private func pasted(_ result: Mover.Result, over old: [String]) {
         Log.write("paste: \(result.moved.count) moved\(result.problem == nil ? "" : ", with a problem")")
+        let copies = !(result.copied + result.unfinished).isEmpty
+        // Copies can't be taken back, and Ctrl+Z must not reach for the paste before this one instead.
+        if copies { last = ([], [], .now) }
         if !result.moved.isEmpty {
             last = (result.moved, old, .now)
             // As on Windows, a cut is used up by the paste. The clipboard would only point to where the files were.
@@ -146,7 +156,7 @@ final class CutPaste: Habit {
             cut = nil
         }
         guard let problem = result.problem else { return }
-        NSAlert.say(!result.moved.isEmpty ? "Not everything was moved" : result.leftCopies ? "Copied, but not moved" : "Nothing was moved", problem)
+        NSAlert.say(!result.moved.isEmpty ? "Not everything was moved" : copies ? "Copied, but not moved" : "Nothing was moved", problem)
     }
 
     private func undo() {
@@ -173,16 +183,17 @@ final class CutPaste: Habit {
     private func bringBack(_ trips: [TakeBack.Trip]) {
         work {
             trips.reduce(into: Mover.Result()) { all, trip in
-                let one = Mover.move(trip.files, to: trip.folder)
+                let one = Mover.move(trip.files, to: trip.folder, undoing: true)
                 all.moved += one.moved
+                all.copied += one.copied
                 all.problem = all.problem ?? one.problem
             }
         } then: { [weak self] result in
             guard let self else { return }
             Log.write("undo: \(result.moved.count) moved back\(result.problem == nil ? "" : ", with a problem")")
-            let home = Set(result.moved.map(\.from))
+            let home = Set((result.moved + result.copied).map(\.from))
             last.moved.removeAll { home.contains($0.to) }
-            if let problem = result.problem { return NSAlert.say("Not everything could go back", problem) }
+            if let problem = result.problem { return NSAlert.say(last.moved.isEmpty ? "Everything is back" : "Not everything could go back", problem) }
             if let old = last.replaced.first {
                 NSAlert.say("The move is undone", "What it replaced is still in the Bin: \(last.replaced.count == 1 ? "“\(name(of: old))”" : "\(last.replaced.count) files").")
                 last.replaced = []

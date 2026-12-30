@@ -19,7 +19,7 @@ enum WindowServer {
                   let id = info[kCGWindowNumber] as? CGWindowID, let pid = info[kCGWindowOwnerPID] as? pid_t,
                   let bounds = info[kCGWindowBounds] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
             let isCertain = countsAsWindow(layer: layer, size: frame.size, screens: screens)
-            guard isCertain || mayBeWindow(layer: layer, size: frame.size, screens: screens) else { return nil }
+            guard isCertain || mayBeWindow(layer: layer, size: frame.size) else { return nil }
             return Window(id: id, pid: pid, layer: layer, frame: frame, isCertain: isCertain)
         }
     }
@@ -31,8 +31,8 @@ enum WindowServer {
         if mine.isEmpty { return .none }
         // An answer about only some of them could be missing the one that is open.
         guard let states = states(of: mine.map(\.id)), states.count == mine.count else { return .unknown }
-        let open = mine.filter { states[$0.id]?.isOpen == true }, certain = open.filter(\.isCertain).count
-        return open.isEmpty ? .none : certain == 0 ? .maybe : .open(certain)
+        let open = mine.filter { states[$0.id]?.isOpen == true }
+        return open.isEmpty ? .none : open.contains(where: \.isCertain) ? .open(open.count) : .maybe
     }
 
     /// Apps keep closed windows around, and the public list cannot tell those from a minimised window or one on

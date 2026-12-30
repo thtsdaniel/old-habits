@@ -46,7 +46,11 @@ func shellQuoted(_ text: String) -> String {
 extension String {
     /// Also finds a quote with an accent on it. Swift takes the two for one other character and would skip it, but a shell
     /// doesn't, and then the name of a folder could run something.
-    func replacingEvery(_ old: String, with new: String) -> String { replacingOccurrences(of: old, with: new, options: .literal) }
+    func replacingEvery(_ old: Unicode.Scalar, with new: String) -> String {
+        unicodeScalars.reduce(into: "") { text, next in
+            if next == old { text += new } else { text.unicodeScalars.append(next) }
+        }
+    }
 }
 
 /// A script Terminal runs when it is opened: deletes itself, starts Claude Code in the folder, and

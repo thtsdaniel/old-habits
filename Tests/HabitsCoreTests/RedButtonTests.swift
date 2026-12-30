@@ -72,7 +72,8 @@ private let maybe = Sighting(windows: .maybe)
 /// VLC with Float on Top, or notes rolled up to their title.
 @Test func somethingThatMayBeAWindowKeepsTheAppRunning() throws {
     #expect(try #require(play(.windowGone, every(upTo: 40) { _ in maybe })).0 == .leaveAlone)
-    #expect(try #require(play(.redButton, every(upTo: 40) { $0 < 0.5 ? open : maybe })).0 == .leaveAlone)
+    let click = try #require(play(.redButton, every(upTo: 40) { $0 < 0.5 ? open : maybe }))
+    #expect(click.0 == .leaveAlone && click.1 < 4, "a click is not remembered for long")
 }
 /// The menu that File > Close was chosen from takes a moment to fade.
 @Test func theWaitStartsWhenTheLastBitIsGone() throws {
@@ -97,9 +98,8 @@ private let maybe = Sighting(windows: .maybe)
     #expect(!test.mayQuit(bundleID: "com.apple.Notes", hasDockIcon: true))
 }
 
-private let screens = [CGSize(width: 1710, height: 1107), CGSize(width: 1920, height: 1080)]
-
 @Test func whatCountsAsAWindow() {
+    let screens = [CGSize(width: 1710, height: 1107), CGSize(width: 1920, height: 1080)]
     func counts(_ layer: Int, _ width: Double, _ height: Double) -> Bool { countsAsWindow(layer: layer, size: CGSize(width: width, height: height), screens: screens) }
     #expect(counts(0, 800, 600))
     #expect(counts(3, 300, 200), "a player that floats on top")
@@ -114,13 +114,13 @@ private let screens = [CGSize(width: 1710, height: 1107), CGSize(width: 1920, he
 }
 
 @Test func whatMayBeAWindow() {
-    func maybe(_ layer: Int, _ width: Double, _ height: Double) -> Bool { mayBeWindow(layer: layer, size: CGSize(width: width, height: height), screens: screens) }
+    func maybe(_ layer: Int, _ width: Double, _ height: Double) -> Bool { mayBeWindow(layer: layer, size: CGSize(width: width, height: height)) }
     #expect(maybe(25, 960, 540), "VLC with Float on Top")
     #expect(maybe(1000, 400, 300), "a panel above everything")
     #expect(maybe(0, 300, 12), "a note rolled up to its title")
     #expect(maybe(101, 300, 500), "a menu, so somebody is using the app")
     #expect(!maybe(25, 40, 24) && !maybe(25, 300, 44), "menu bar icons, also on a Mac with a notch")
-    #expect(!maybe(0, 1710, 34), "the strip for the menu bar that apps keep around")
+    #expect(!maybe(0, 1710, 34) && !maybe(0, 1024, 24), "the strip for the menu bar that apps keep around, also of a screen that is gone")
     #expect(!maybe(0, 1, 1), "a window nobody can see")
     #expect(!maybe(-2147483603, 1710, 1107), "the desktop")
 }
