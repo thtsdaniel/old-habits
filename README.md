@@ -41,7 +41,7 @@ It needs no permission. Apps that should stay open go under **Keep These Apps Ru
   <img src="docs/images/address-bar.webp" width="880" alt="Ctrl and L are pressed in a Finder window. A box opens over it, cmd is typed in it, and Terminal opens in that folder.">
 </picture></p>
 
-Explorer lets you type into the address bar. In Finder, press <kbd>Ctrl</kbd> <kbd>L</kbd> or <kbd>Cmd</kbd> <kbd>L</kbd> and type one of these:
+Explorer lets you type into the address bar. In Finder, press <kbd>Ctrl</kbd> <kbd>L</kbd> or <kbd>⌘</kbd> <kbd>L</kbd> and type one of these:
 
 | Type | What happens |
 | --- | --- |
@@ -54,6 +54,11 @@ Explorer lets you type into the address bar. In Finder, press <kbd>Ctrl</kbd> <k
 
 ### Cut and paste moves files
 
+<p align="center"><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/cut-and-paste-still.webp">
+  <img src="docs/images/cut-and-paste.webp" width="880" alt="In Finder, photo.jpg is selected and Ctrl and X are pressed. A short note says it is cut. In the folder images, Ctrl and V are pressed and photo.jpg is there.">
+</picture></p>
+
 Finder can copy files with the keyboard, but it has no Cut for them. Now it works the way Explorer does:
 
 | Press | What happens |
@@ -64,11 +69,16 @@ Finder can copy files with the keyboard, but it has no Cut for them. Now it work
 
 If a name is already used there, you are asked first, and a file you replace goes in the Bin.
 
-Swapped Ctrl and Cmd on your keyboard? Choose ⌘+X and ⌘+V in the menu, under **Cut and Paste Files With**. Copying with Cmd+C still works as before, but Cmd+X can't cut text any more while you rename a file. Undo stays Ctrl+Z.
+Swapped Ctrl and ⌘ on your keyboard? Choose ⌘+X and ⌘+V in the menu, under **Cut and Paste Files With**. Copying with ⌘+C still works as before, but ⌘+X can't cut text any more while you rename a file. Undo stays Ctrl+Z.
 
 ### "cmd" in Spotlight opens Terminal
 
-On Windows it's the Windows key, `cmd`, Enter. Here it's <kbd>Cmd</kbd> <kbd>Space</kbd>, `cmd`, Enter, and a new Terminal window opens in your home folder.
+<p align="center"><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/cmd-in-spotlight-still.webp">
+  <img src="docs/images/cmd-in-spotlight.webp" width="880" alt="Command and Space open Spotlight. After typing cmd, the first result is an app called cmd. Enter opens a Terminal window.">
+</picture></p>
+
+On Windows it's the Windows key, `cmd`, Enter. Here it's <kbd>⌘</kbd> <kbd>Space</kbd>, `cmd`, Enter, and a new Terminal window opens in your home folder.
 
 For Spotlight to find something, a tiny app called cmd goes in the Applications folder inside your home folder. Switch the habit off or quit Old Habits from its menu, and it is gone.
 
