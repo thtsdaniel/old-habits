@@ -1,0 +1,52 @@
+# Tests every change: the rules on their own, then the real app on real Macs with every macOS we can get.
+name: check
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift test
+      - name: Build for Apple and Intel Macs
+        run: |
+          for product in OldHabits StandIn LiveCheck; do
+            swift build -c release --product "$product" --arch arm64 --arch x86_64
+          done
+          tar -cf programs.tar -C .build/apple/Products/Release OldHabits StandIn LiveCheck
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs
+          path: programs.tar
+          retention-days: 3
+
+  live:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        # xcode-27 is the image that runs macOS 27.
+        mac: [macos-15, macos-15-intel, macos-26, xcode-27]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+      - name: Run Old Habits against the throwaway app
+        run: |
+          sw_vers
+          tar -xf programs.tar
+          ./LiveCheck

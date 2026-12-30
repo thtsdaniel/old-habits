@@ -1,0 +1,8 @@
+.build/
+dist/
+.swiftpm/
+.DS_Store
+.claude/worktrees/
+.vscode/
+*.p12
+*.pem

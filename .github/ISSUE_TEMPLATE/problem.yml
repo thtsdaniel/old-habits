@@ -1,0 +1,47 @@
+name: Something is wrong
+description: An app that should quit doesn't, one that shouldn't does, or the address bar acts up.
+body:
+  - type: dropdown
+    id: what
+    attributes:
+      label: What happened?
+      options:
+        - An app quit that should have stayed open
+        - An app didn't quit when I closed its last window
+        - The address bar did something wrong, or nothing
+        - The menu bar icon is a warning triangle
+        - Installing or updating failed
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How can I see it too?
+      description: Which app it was, what you did, and what you expected. For the installer, paste what it printed.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: Your macOS version
+      description: Apple menu, About This Mac.
+      placeholder: "27.3"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Your Old Habits version
+      description: It is at the top of the menu.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: What Old Habits decided
+      description: |
+        Make it happen again, then run this in Terminal and paste what it prints. It names the apps you closed, so remove any you would rather not share.
+        `/usr/bin/log show --last 10m --info --predicate 'subsystem == "io.ghostrev.oldhabits"'`
+      render: text
