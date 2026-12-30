@@ -1,0 +1,18 @@
+name: A Windows habit I miss
+description: Something your hands still do that the Mac doesn't. The ones that keep coming up get built first.
+body:
+  - type: textarea
+    id: windows
+    attributes:
+      label: What did you do on Windows?
+      description: The keys, the click, whatever your hands did.
+      placeholder: Shift and right-click a file, then Copy as path.
+    validations:
+      required: true
+  - type: textarea
+    id: mac
+    attributes:
+      label: What happens on your Mac now?
+      placeholder: There is no such thing in the menu, so I give up and drag the file into Terminal.
+    validations:
+      required: true

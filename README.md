@@ -19,7 +19,7 @@ A small menu bar app that brings back the Windows habits you miss, one at a time
 
 ## The habits
 
-Each one has its own switch in the menu bar.
+Each one has its own switch in the menu bar. Miss another one? [Say which](https://github.com/thtsdaniel/old-habits/issues/new?template=habit.yml), and the ones that keep coming up get built first.
 
 ### The red button quits the app
 

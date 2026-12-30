@@ -18,6 +18,7 @@ scripts/live-check.sh "click" "minimises"  # only cases whose name contains one 
 scripts/bundle.sh                          # signed app in dist/
 scripts/bundle.sh --install                # also replaces /Applications/Old Habits.app and starts it
 scripts/bundle.sh --universal              # for Apple and Intel Macs
+scripts/try-release.sh                     # builds and signs a release with a throwaway key
 scripts/icon.sh                            # redraws the icon after a change to Resources/icon.swift
 ```
 
@@ -38,7 +39,7 @@ Version number: `VERSION`.
 | `Sources/OldHabits/Shared/` | the `Habit` protocol, settings, permissions, start at login, log, hot keys |
 | `install.sh` | what people run to install or update |
 | `docs/images/` | the animations in the README, and a still of each for people who turn motion off |
-| `scripts/release.sh`, `.github/workflows/` | the release, built on GitHub; every change is tested on macOS 15, 26 and 27 |
+| `scripts/release.sh`, `.github/workflows/` | the release, built on GitHub; every change to more than text and pictures is tested on macOS 15, 26 and 27, and a release reuses a green run of the same commit on main |
 | `Tests/StandIn`, `Tests/LiveCheck` | the throwaway app and what drives it |
 
 ## Constraints

@@ -1,9 +1,12 @@
 # Tests every change: the rules on their own, then the real app on real Macs with every macOS we can get.
 name: check
 on:
+  # Text, pictures and forms can't break the app.
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**', '.github/ISSUE_TEMPLATE/**']
   pull_request:
+    paths-ignore: ['**.md', 'docs/**', '.github/ISSUE_TEMPLATE/**']
   workflow_call:
 permissions:
   contents: read
@@ -14,18 +17,24 @@ concurrency:
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 15
+    # Waiting for a free Mac may count, and that can take over an hour. The steps have limits of their own.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: swift test
+        timeout-minutes: 10
       - name: Build for Apple and Intel Macs
+        timeout-minutes: 10
         run: |
           for product in OldHabits StandIn LiveCheck; do
             swift build -c release --product "$product" --arch arm64 --arch x86_64
           done
           tar -cf programs.tar -C .build/apple/Products/Release OldHabits StandIn LiveCheck
+      - name: Sign a release with a throwaway key
+        timeout-minutes: 10
+        run: scripts/try-release.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: programs
@@ -40,12 +49,13 @@ jobs:
         # xcode-27 is the image that runs macOS 27.
         mac: [macos-15, macos-15-intel, macos-26, xcode-27]
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 15
+    timeout-minutes: 180
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: programs
       - name: Run Old Habits against the throwaway app
+        timeout-minutes: 12
         run: |
           sw_vers
           tar -xf programs.tar

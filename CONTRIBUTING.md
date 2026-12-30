@@ -6,6 +6,12 @@ Thanks for wanting to help. This is a one-person side project, so an answer can 
 
 [Open an issue](../../issues/new/choose). The form asks for what is needed to find it. An app that quit when it shouldn't have matters most, so please report those even if it only happened once.
 
+If it's a security hole, don't open an issue. [SECURITY.md](SECURITY.md) says how to report it privately.
+
+## You miss a Windows habit
+
+[Say which one](../../issues/new?template=habit.yml). It takes two answers and no code, and it decides what gets built next.
+
 ## You want to change something
 
 - **A bug fix:** send a pull request.

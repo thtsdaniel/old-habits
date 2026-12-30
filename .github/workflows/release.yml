@@ -1,4 +1,5 @@
-# Pushing a tag such as v0.1.0 tests it, builds it, signs it and leaves a draft release to look over.
+# Pushing a tag such as v0.1.0 builds it, signs it and leaves a draft release to look over. Nothing is signed unless
+# this exact commit passed every test. If it already did on main, it is not tested a second time.
 name: release
 on:
   push:
@@ -7,13 +8,34 @@ permissions:
   contents: read
 
 jobs:
+  tested:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      already: ${{ steps.look.outputs.already }}
+    steps:
+      - id: look
+        name: Did this commit pass on main?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/check.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&status=success" -q .total_count)"
+          echo "green runs of $GITHUB_SHA on main: $passed"
+          if [ "$passed" -gt 0 ]; then echo "already=yes" >> "$GITHUB_OUTPUT"; else echo "already=no" >> "$GITHUB_OUTPUT"; fi
+
   check:
+    needs: tested
+    if: needs.tested.outputs.already == 'no'
     uses: ./.github/workflows/check.yml
 
   release:
-    needs: check
+    needs: [tested, check]
+    # Skipped tests only count as passed when the first job found a green run.
+    if: ${{ !cancelled() && (needs.check.result == 'success' || (needs.check.result == 'skipped' && needs.tested.outputs.already == 'yes')) }}
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 180
     # The key lives in this environment. Set it to need approval, and only for tags that start with v.
     environment: release
     permissions:
@@ -32,6 +54,7 @@ jobs:
           awk -v version="$(cat VERSION)" '$1 == "##" { on = ($2 == version); next } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"
       - name: Build and sign
+        timeout-minutes: 15
         env:
           KEY_P12: ${{ secrets.KEY_P12 }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
