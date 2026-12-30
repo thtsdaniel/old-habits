@@ -145,7 +145,8 @@ final class CutPaste: Habit {
             if cut?.clipboard == clipboard.changeCount { clipboard.clearContents() }
             cut = nil
         }
-        if let problem = result.problem { NSAlert.say(result.moved.isEmpty ? "Nothing was moved" : "Not everything was moved", problem) }
+        guard let problem = result.problem else { return }
+        NSAlert.say(!result.moved.isEmpty ? "Not everything was moved" : result.leftCopies ? "Copied, but not moved" : "Nothing was moved", problem)
     }
 
     private func undo() {

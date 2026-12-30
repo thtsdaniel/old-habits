@@ -91,12 +91,16 @@ func resolve(_ typed: String, currentFolder: String?, home: String) -> String? {
 
 /// Removes `.`, `..`, doubled and trailing slashes without touching the disk or following links.
 func standardize(_ path: String) -> String {
-    var parts: [Substring] = []
-    for part in path.split(separator: "/") where part != "." {
+    var parts: [String] = []
+    for part in pathParts(path) where part != "." {
         if part == ".." { _ = parts.popLast() } else { parts.append(part) }
     }
     return "/" + parts.joined(separator: "/")
 }
+
+/// The names in a path. Split by byte, because a name can start with an accent, and Swift takes that and the slash before
+/// it for one other character.
+func pathParts(_ path: String) -> [String] { path.utf8.split(separator: UInt8(ascii: "/")).map { String(Substring($0)) } }
 
 /// What the box shows: the home folder as `~`, no trailing slash.
 public func display(_ path: String, home: String) -> String {

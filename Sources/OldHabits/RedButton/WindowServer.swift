@@ -4,31 +4,35 @@ import HabitsCore
 /// Questions for the window server. It answers for every app at once, never waits for a busy one, and needs no
 /// permission. Only positions, sizes and states are read. Titles and contents would need a permission.
 enum WindowServer {
-    struct Window { let id: CGWindowID; let pid: pid_t; let layer: Int; let frame: CGRect }
+    struct Window { let id: CGWindowID; let pid: pid_t; let layer: Int; let frame: CGRect; let isCertain: Bool }
 
-    /// The windows that count, front to back. nil when macOS does not say, which is not the same as none.
-    static func windows(onScreenOnly: Bool) -> [Window]? {
+    /// The windows that count and are on screen, front to back. nil when macOS does not say, which is not the same as none.
+    static func windowsOnScreen() -> [Window]? { list(onScreenOnly: true)?.filter(\.isCertain) }
+
+    /// Also has what only may be a window.
+    private static func list(onScreenOnly: Bool) -> [Window]? {
         let options: CGWindowListOption = onScreenOnly ? [.optionOnScreenOnly, .excludeDesktopElements] : [.optionAll, .excludeDesktopElements]
         guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[CFString: Any]], !list.isEmpty else { return nil }
         let screens = NSScreen.screens.map(\.frame.size)
         return list.compactMap { info in
             guard let layer = info[kCGWindowLayer] as? Int, (info[kCGWindowAlpha] as? Double ?? 1) > 0,
                   let id = info[kCGWindowNumber] as? CGWindowID, let pid = info[kCGWindowOwnerPID] as? pid_t,
-                  let bounds = info[kCGWindowBounds] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds),
-                  countsAsWindow(layer: layer, size: frame.size, screens: screens) else { return nil }
-            return Window(id: id, pid: pid, layer: layer, frame: frame)
+                  let bounds = info[kCGWindowBounds] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+            let isCertain = countsAsWindow(layer: layer, size: frame.size, screens: screens)
+            guard isCertain || mayBeWindow(layer: layer, size: frame.size, screens: screens) else { return nil }
+            return Window(id: id, pid: pid, layer: layer, frame: frame, isCertain: isCertain)
         }
     }
 
     /// How many windows an app has open, on any Space, minimised ones included.
     static func openWindows(of pid: pid_t) -> Sighting.Windows {
-        guard let all = windows(onScreenOnly: false) else { return .unknown }
-        let mine = all.filter { $0.pid == pid }.map(\.id)
+        guard let all = list(onScreenOnly: false) else { return .unknown }
+        let mine = all.filter { $0.pid == pid }
         if mine.isEmpty { return .none }
         // An answer about only some of them could be missing the one that is open.
-        guard let states = states(of: mine), states.count == mine.count else { return .unknown }
-        let open = states.values.filter(\.isOpen).count
-        return open == 0 ? .none : .open(open)
+        guard let states = states(of: mine.map(\.id)), states.count == mine.count else { return .unknown }
+        let open = mine.filter { states[$0.id]?.isOpen == true }, certain = open.filter(\.isCertain).count
+        return open.isEmpty ? .none : certain == 0 ? .maybe : .open(certain)
     }
 
     /// Apps keep closed windows around, and the public list cannot tell those from a minimised window or one on

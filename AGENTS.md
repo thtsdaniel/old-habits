@@ -66,12 +66,14 @@ Version number: `VERSION`.
 ## Gotchas
 
 - A closed window often still exists off screen, and in the public window list it looks exactly like a minimised one. Only `WindowMarks` tells them apart.
+- Closing the last ordinary window starts a closer look, but anything else of the app that is showing stops the quit (`maybe`): VLC floats on the layer of the menu bar icons, and Stickies rolls notes up to their title. Never let those start a look, or closing a menu bar panel would quit its app.
 - `SelfCheck` runs once per macOS build and nothing is quit until it passes. If a macOS update breaks the marks, fix `WindowMarks`, never the check.
 - An app that hides on the red button cannot be counted afterwards, so its windows are counted on mouse down.
 - A program started from a shell borrows the permissions of the app the shell runs in. To test without permissions, start an app through the system, as LiveCheck does.
 - Moving a file out of iCloud Drive, and that can be the Desktop, makes Finder ask first. `Mover` just waits. After a Cancel, Finder says all went well and the file is still there.
 - On macOS 15 Finder can write a path as `/.nofollow/Users/...`. Given back to Finder, that takes a password. `pathFromFinder` removes it.
 - Finder's `selection as alias list` turns a symlink into the file it points to, and its references by name mix up two disks with the same name. `Finder.selection()` asks both ways and compares.
+- Swift compares whole visible characters, so a quote or slash with an accent after it is not found, and a folder name could run a command that way. Quote with `replacingEvery` and split paths with `pathParts`.
 - Finder answers questions about single files slowly, a few hundred take seconds. Ask per folder.
 - When one of many files can't move, Finder moves the rest and only says that something failed. To another disk it copies and leaves the original. `Mover` looks at the disk afterwards to tell.
 - A shortcut we register is gone for everyone, our own text box too. `FinderShortcuts` lets go while a window of ours has the keyboard.

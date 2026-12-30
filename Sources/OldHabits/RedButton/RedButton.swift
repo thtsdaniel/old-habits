@@ -97,7 +97,7 @@ final class RedButton: Habit {
         press = nil
         guard let point = event.cgEvent?.location,
               // Some apps lay a see-through window over the whole screen. The click goes to what is under it.
-              let window = WindowServer.windows(onScreenOnly: true)?.first(where: { isOrdinary(layer: $0.layer) && $0.frame.contains(point) }),
+              let window = WindowServer.windowsOnScreen()?.first(where: { isOrdinary(layer: $0.layer) && $0.frame.contains(point) }),
               isRedButton(down: point, up: point, window: window.frame) else { return }
         // Counted now, while the window is still there. An app that hides itself cannot be counted afterwards.
         guard case .open(let count) = WindowServer.openWindows(of: window.pid) else { return }
@@ -116,7 +116,7 @@ final class RedButton: Habit {
     /// One cheap question about all apps, once a second. Only the app in front counts: a window that goes away
     /// in the background was not closed by the person at the keyboard.
     private func lookForGoneWindows() {
-        guard let windows = WindowServer.windows(onScreenOnly: true) else { return }
+        guard let windows = WindowServer.windowsOnScreen() else { return }
         let now = Set(windows.map(\.pid))
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         for pid in hadWindows.subtracting(now) where (pid == front || pid == lastFront) && closing[pid] == nil {

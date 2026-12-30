@@ -25,14 +25,14 @@ public func paste(_ cut: Cut?, into folder: String?, clipboard: Int, presence: (
     let left = cut.files.map(standardize).filter { presence($0) != .gone }
     if left.isEmpty { return .problem("What you cut isn't there any more.") }
     // In a list you can select a folder and something inside it. That goes along with its folder.
-    let whole = left.filter { file in !left.contains { file.hasPrefix($0 + "/") } }
+    let whole = left.filter { file in !left.contains { isInside(file, $0) } }
     let files = whole.filter { parent(of: $0) != folder }
     if files.isEmpty { return .nothing }
 
     if let disk = files.first(where: { $0 == "/" || parent(of: $0) == "/Volumes" }) {
         return .problem("“\(name(of: disk))” is a whole disk, and those can't be moved.")
     }
-    if let itself = files.first(where: { folder == $0 || folder.hasPrefix($0 + "/") }) {
+    if let itself = files.first(where: { folder == $0 || isInside(folder, $0) }) {
         return .problem("“\(name(of: itself))” can't be moved into itself.")
     }
     var names: Set<String> = []
@@ -42,8 +42,8 @@ public func paste(_ cut: Cut?, into folder: String?, clipboard: Int, presence: (
     }
     let taken = files.filter { presence(path(of: $0, in: folder)) == .there }
     // Replacing puts what is there in the Bin, and that must never have one of these files in it.
-    let places = taken.map { path(of: $0, in: folder).lowercased() + "/" }
-    if let inside = files.first(where: { file in places.contains { file.lowercased().hasPrefix($0) } }) {
+    let places = taken.map { path(of: $0, in: folder).lowercased() }
+    if let inside = files.first(where: { file in places.contains { isInside(file.lowercased(), $0) } }) {
         return .problem("“\(name(of: inside))” is inside a folder that would be replaced.")
     }
     return .move(files, taken: taken)
@@ -54,6 +54,8 @@ public enum Outcome: Equatable, Sendable {
     case moved
     /// It is on another disk now, and Finder left the original where it was.
     case copied
+    /// Something arrived on another disk, but Finder wasn't happy, so it may be half a copy. Both stay.
+    case inBoth
     case stayed
 }
 
@@ -62,7 +64,7 @@ public enum Outcome: Equatable, Sendable {
 public func outcome(original: Presence, arrived: Presence, finderIsHappy: Bool, sameDisk: Bool) -> Outcome {
     switch (original, arrived) {
     case (.gone, .there): .moved
-    case (.there, .there) where finderIsHappy && !sameDisk: .copied
+    case (.there, .there) where !sameDisk: finderIsHappy ? .copied : .inBoth
     // Not allowed to look at one of the two, so all there is to go on is Finder's word.
     case (.unknown, .there), (.unknown, .unknown), (.gone, .unknown): finderIsHappy ? .moved : .stayed
     default: .stayed
@@ -103,7 +105,7 @@ public func path(of file: String, in folder: String) -> String { standardize(fol
 
 /// Where a file is, from the name Finder gives it.
 public func pathOnDisk(finderName: String, in folder: String) -> String {
-    path(of: finderName.replacingOccurrences(of: "/", with: ":"), in: folder)
+    path(of: finderName.replacingEvery("/", with: ":"), in: folder)
 }
 
 /// On macOS 15 Finder can write a path as /.nofollow/Users/me/Desktop. It is the same place, but given back to Finder it
@@ -121,11 +123,25 @@ public func selected(byName: String, resolved: String?, sameFile: Bool, isSymlin
 }
 
 /// What the person sees after a cut, because Finder itself shows nothing.
-public func cutNote(_ files: [String]) -> String {
-    guard files.count == 1 else { return "\(files.count) items are cut" }
-    return "“\(name(of: files[0]).replacingOccurrences(of: ":", with: "/"))” is cut"
+public func cutNote(_ files: [String]) -> String { files.count == 1 ? "\(inWords(files)) is cut" : "\(inWords(files)) are cut" }
+
+/// Said when copies were made and the originals are still there.
+public func copiesNote(_ files: [String], onNetworkDisk: Bool) -> String {
+    let one = files.count == 1, originals = one ? "The original is still where it was" : "The originals are still where they were"
+    return onNetworkDisk
+        ? "\(inWords(files)) \(one ? "was" : "were") copied and not moved. \(originals), because a network disk has no Bin."
+        : "\(inWords(files)) \(one ? "is" : "are") in both places now. \(originals), and the \(one ? "copy" : "copies") may not be complete."
 }
 
-public func name(of path: String) -> String { path.split(separator: "/").last.map(String.init) ?? "/" }
+private func inWords(_ files: [String]) -> String {
+    files.count == 1 ? "“\(name(of: files[0]).replacingEvery(":", with: "/"))”" : "\(files.count) items"
+}
+
+public func name(of path: String) -> String { pathParts(path).last ?? "/" }
 
 private func parent(of path: String) -> String { standardize(path + "/..") }
+
+private func isInside(_ path: String, _ folder: String) -> Bool {
+    let path = pathParts(path), folder = pathParts(folder)
+    return path.count > folder.count && path.starts(with: folder)
+}

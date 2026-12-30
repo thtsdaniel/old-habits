@@ -6,6 +6,7 @@ import AppKit
 let args = CommandLine.arguments
 if args.count != 4 { print("StandIn is started by LiveCheck"); exit(2) }
 let full = "click, other window is full screen", floats = "click, other window floats on top"
+let above = "click, other window floats above everything", rolled = "click, other window is rolled up"
 let way = args[1], logFile = args[2], friend = Int32(args[3]) ?? -2
 
 func log(_ line: String) {
@@ -31,17 +32,22 @@ final class KeyWindow: NSWindow { override var canBecomeKey: Bool { true } }
 
 final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var windows: [NSWindow] = []
+    var icon: NSStatusItem?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(quit(_:reply:)),
                                                      forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEQuitApplication))
         makeWindow(0)
-        if way == "click, two windows" || way == full || way == floats || way == "click, other window is minimised" || way == "one of two closes" { makeWindow(1) }
+        if ["click, two windows", full, floats, above, rolled, "click, other window is minimised", "one of two closes"].contains(way) { makeWindow(1) }
         NSApp.activate(ignoringOtherApps: true)
         after(0.7) { self.reportDot() }
         if way == "click, other window is minimised" { after(0.8) { self.windows[0].miniaturize(nil) } }
         // Next to the other one, not over it, so the click can reach that one.
-        if way == floats { windows[0].level = .floating; windows[0].setFrameOrigin(NSPoint(x: 780, y: 320)) }
+        if [floats, above, rolled].contains(way) { windows[0].setFrameOrigin(NSPoint(x: 780, y: 320)) }
+        if way == floats { windows[0].level = .floating }
+        if way == above { windows[0].level = .statusBar }
+        if way == rolled { windows[0].styleMask = .borderless; windows[0].setFrame(NSRect(x: 780, y: 320, width: 300, height: 12), display: true) }
+        if way == "click, has a menu bar icon" { icon = NSStatusBar.system.statusItem(withLength: 60); icon?.button?.title = "check" }
         after(1.8, act)
     }
 
@@ -79,6 +85,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case "closes, next window is slow": log("closing"); window.performClose(nil); after(4) { self.makeWindow(1) }
         case "goes full screen the old way": // As older games do it: over the menu bar, not on a Space of its own.
             window.styleMask = .borderless; window.level = NSWindow.Level(rawValue: 26); window.setFrame(window.screen!.frame, display: true)
+        case "starts floating above everything": window.level = .statusBar // VLC does this in the middle of a video.
         case "vanishes for a second": window.orderOut(nil); after(1.2) { window.makeKeyAndOrderFront(nil) }
         case "minimises": window.miniaturize(nil)
         case "hidden with Cmd+H": NSApp.hide(nil)

@@ -26,12 +26,19 @@ public struct QuitRules: Equatable, Sendable {
 /// Normal windows, windows that float on top, and alerts. Everything else sits on layers of its own.
 public func isOrdinary(layer: Int) -> Bool { [0, 3, 8].contains(layer) }
 
-/// Whether a window means its app is still in use. Very small ones do not, because apps keep thin strips around that
-/// nobody sees. Neither do menus and menu bar icons. Anything as big as a screen does, on whatever layer above the
-/// desktop: that is how older games go full screen. A little is allowed for the notch.
+/// Whether this certainly is a window, so that losing the last one starts a closer look. Very small ones are not, and
+/// neither are menus and menu bar icons. Anything as big as a screen is, on whatever layer above the desktop: that is
+/// how older games go full screen. A little is allowed for the notch.
 public func countsAsWindow(layer: Int, size: CGSize, screens: [CGSize]) -> Bool {
     if isOrdinary(layer: layer) { return size.width >= 40 && size.height >= 40 }
     return layer > 0 && screens.contains { size.width >= $0.width && size.height >= $0.height * 0.9 }
+}
+
+/// What else can be a window: one that floats above everything (VLC does that), or one rolled up to its title (Stickies).
+/// Not menu bar icons, which are no higher than the menu bar, nor the strip as wide as the screen that apps keep for it.
+public func mayBeWindow(layer: Int, size: CGSize, screens: [CGSize]) -> Bool {
+    guard layer >= 0, size.width >= 40 else { return false }
+    return isOrdinary(layer: layer) ? size.height >= 8 && !screens.contains { size.width >= $0.width } : size.height >= 60
 }
 
 /// Whether a press and release was on the red button, in points counted down from the top left of the screen.

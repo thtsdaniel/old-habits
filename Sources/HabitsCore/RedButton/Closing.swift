@@ -4,6 +4,8 @@ import Foundation
 public struct Sighting: Equatable, Sendable {
     public enum Windows: Equatable, Sendable {
         case open(Int)
+        /// No ordinary window, but something else of the app is showing, and that may be one.
+        case maybe
         case none
         /// macOS did not say. Never a reason to quit.
         case unknown
@@ -59,6 +61,10 @@ public struct Closing: Sendable {
         } else {
             switch sighting.windows {
             case .unknown:
+                return .keepLooking
+            case .maybe:
+                // A menu or a tip goes away by itself, and only then does the wait start. A window doesn't.
+                goneSince = nil
                 return .keepLooking
             case .open:
                 // Back after being gone, or never gone: not a close.

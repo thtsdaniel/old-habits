@@ -89,13 +89,22 @@ private func run(_ text: String, in folder: String? = here, folders: Set<String>
     #expect(appleScriptQuoted(#"a"b\c"#) == #""a\"b\\c""#)
     #expect(shellQuoted("it's") == #"'it'\''s'"#)
 }
+/// To Swift, a quote with an accent on it is another character than a quote. To a shell it still ends the text.
+@Test func quotesWithAnAccentOnThemAreQuotesToo() {
+    for mark in ["\u{301}", "\u{200D}", "\u{FE0F}", "\u{20DD}", "\u{1F3FB}"] {
+        #expect(shellQuoted("'" + mark).utf8.elementsEqual((#"''\''"# + mark + "'").utf8))
+        #expect(appleScriptQuoted("\"" + mark).utf8.elementsEqual((#""\""# + mark + "\"").utf8))
+        #expect(appleScriptQuoted("\\" + mark).utf8.elementsEqual((#""\\"# + mark + "\"").utf8))
+    }
+}
 
-/// Runs the real launcher with a stand-in `claude`, in a folder whose name tries to break the quoting, for somebody
+/// Runs the real launcher with a stand-in `claude`, in folders whose names try to break the quoting, for somebody
 /// whose own `cd` cannot handle `--`.
-@Test func claudeLauncherStartsInTheFolderAndCleansUp() throws {
+@Test(arguments: ["it's $(touch pwned) \"x\"", "a'\u{301}; touch pwned; echo '\u{301}", "a'\u{200D}\ntouch pwned\necho '\u{200D}"])
+func claudeLauncherStartsInTheFolderAndCleansUp(name: String) throws {
     let fm = FileManager.default
     let base = fm.temporaryDirectory.appending(path: UUID().uuidString)
-    let folder = base.appending(path: "it's $(touch pwned) \"x\"")
+    let folder = base.appending(path: name)
     try fm.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: base) }
     let out = base.appending(path: "cwd").path
@@ -107,8 +116,8 @@ private func run(_ text: String, in folder: String? = here, folders: Set<String>
     let p = Process(); p.executableURL = URL(filePath: "/bin/zsh"); p.arguments = ["-f", script.path]
     p.currentDirectoryURL = base
     try p.run(); p.waitUntilExit()
-    let cwd = try String(contentsOfFile: out, encoding: .utf8).trimmingCharacters(in: .newlines)
-    #expect(cwd.hasSuffix(folder.lastPathComponent))
+    let cwd = try? String(contentsOfFile: out, encoding: .utf8).trimmingCharacters(in: .newlines)
+    #expect(cwd?.hasSuffix(folder.lastPathComponent) == true)
     #expect(!fm.fileExists(atPath: script.path))
     #expect(!fm.fileExists(atPath: base.appending(path: "pwned").path))
 }

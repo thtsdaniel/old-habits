@@ -63,6 +63,19 @@ private func isProblem(_ paste: Paste) -> Bool { if case .problem = paste { true
 @Test func replacingOneNeverThrowsAwayAnother() {
     #expect(isProblem(run([to + "/a/b", "/tmp/a"], there: [to + "/a"])))
 }
+/// To Swift, a slash with an accent after it is another character than a slash. On disk it is a slash like any other.
+@Test func namesThatStartWithAnAccentAreNamesToo() {
+    let odd = "\u{301}foo.txt"
+    #expect(name(of: from + "/" + odd) == odd)
+    #expect(path(of: from + "/" + odd, in: to) == to + "/" + odd)
+    #expect(run([from + "/" + odd]) == .move([from + "/" + odd], taken: []))
+    #expect(run([to + "/" + odd]) == .nothing)
+    #expect(run([from + "/x", from + "/x/" + odd]) == .move([from + "/x"], taken: []))
+    #expect(isProblem(run([from], into: from + "/" + odd)))
+    // Work/x/x goes to Work, where x is the folder it is in.
+    #expect(isProblem(run([to + "/" + odd + "/" + odd], there: [to + "/" + odd])))
+    #expect(pathOnDisk(finderName: "24/\u{301}12", in: from) == from + "/24:\u{301}12")
+}
 @Test func twoFilesWithOneNameCannotShareAFolder() {
     #expect(isProblem(run([from + "/a.txt", "/tmp/A.txt"])))
 }
@@ -82,7 +95,8 @@ private func isProblem(_ paste: Paste) -> Bool { if case .problem = paste { true
 }
 /// "Copied" puts the original in the Bin, so anything short of certain has to be something else.
 @Test func theOriginalOnlyGoesWhenTheCopyIsCertain() {
-    #expect(outcome(original: .there, arrived: .there, finderIsHappy: false, sameDisk: false) == .stayed)
+    #expect(outcome(original: .there, arrived: .there, finderIsHappy: false, sameDisk: false) == .inBoth)
+    #expect(outcome(original: .there, arrived: .there, finderIsHappy: false, sameDisk: true) == .stayed)
     #expect(outcome(original: .there, arrived: .there, finderIsHappy: true, sameDisk: true) == .stayed)
     #expect(outcome(original: .there, arrived: .unknown, finderIsHappy: true, sameDisk: false) != .copied)
     #expect(outcome(original: .unknown, arrived: .there, finderIsHappy: true, sameDisk: false) != .copied)
@@ -152,6 +166,13 @@ private func back(_ moved: [Moved], there: Set<String>) -> TakeBack { takeBack(m
 @Test func withOneAnswerTheDisksHaveToDiffer() {
     #expect(selected(byName: "/a/x", resolved: nil, sameFile: false, isSymlink: false, disksLookAlike: false) == "/a/x")
     #expect(selected(byName: "/a/x", resolved: nil, sameFile: false, isSymlink: false, disksLookAlike: true) == nil)
+}
+/// Without a word, people would never know about the copies.
+@Test func copiesThatStayAreMentioned() {
+    #expect(copiesNote([from + "/a.txt"], onNetworkDisk: true) == "“a.txt” was copied and not moved. The original is still where it was, because a network disk has no Bin.")
+    #expect(copiesNote([from + "/a.txt", from + "/b"], onNetworkDisk: true) == "2 items were copied and not moved. The originals are still where they were, because a network disk has no Bin.")
+    #expect(copiesNote([from + "/24:12"], onNetworkDisk: false) == "“24/12” is in both places now. The original is still where it was, and the copy may not be complete.")
+    #expect(copiesNote([from + "/a.txt", from + "/b"], onNetworkDisk: false) == "2 items are in both places now. The originals are still where they were, and the copies may not be complete.")
 }
 @Test func theNoteSaysWhatWasCut() {
     #expect(cutNote([from + "/a.txt"]) == "“a.txt” is cut")

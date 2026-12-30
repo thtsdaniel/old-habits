@@ -36,11 +36,17 @@ public func goToScript(_ folder: String) -> String {
 }
 
 func appleScriptQuoted(_ text: String) -> String {
-    "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    "\"" + text.replacingEvery("\\", with: "\\\\").replacingEvery("\"", with: "\\\"") + "\""
 }
 
 func shellQuoted(_ text: String) -> String {
-    "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    "'" + text.replacingEvery("'", with: "'\\''") + "'"
+}
+
+extension String {
+    /// Also finds a quote with an accent on it. Swift takes the two for one other character and would skip it, but a shell
+    /// doesn't, and then the name of a folder could run something.
+    func replacingEvery(_ old: String, with new: String) -> String { replacingOccurrences(of: old, with: new, options: .literal) }
 }
 
 /// A script Terminal runs when it is opened: deletes itself, starts Claude Code in the folder, and

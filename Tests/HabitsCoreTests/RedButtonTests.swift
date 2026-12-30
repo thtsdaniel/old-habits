@@ -15,6 +15,7 @@ private func every(_ step: Double = 0.25, upTo end: Double, _ sight: (Double) ->
     stride(from: 0, through: end, by: step).map { ($0, sight($0)) }
 }
 private let open = Sighting(windows: .open(1)), gone = Sighting(windows: .none), busy = Sighting(windows: .unknown)
+private let maybe = Sighting(windows: .maybe)
 
 @Test func redButtonQuitsASecondAfterTheWindowGoes() throws {
     let end = try #require(play(.redButton, every(upTo: 5) { $0 < 0.5 ? open : gone }))
@@ -68,6 +69,21 @@ private let open = Sighting(windows: .open(1)), gone = Sighting(windows: .none),
     #expect(try #require(play(.redButton, every(upTo: 12) { $0 < 6 ? busy : gone })).0 == .quit)
 }
 
+/// VLC with Float on Top, or notes rolled up to their title.
+@Test func somethingThatMayBeAWindowKeepsTheAppRunning() throws {
+    #expect(try #require(play(.windowGone, every(upTo: 40) { _ in maybe })).0 == .leaveAlone)
+    #expect(try #require(play(.redButton, every(upTo: 40) { $0 < 0.5 ? open : maybe })).0 == .leaveAlone)
+}
+/// The menu that File > Close was chosen from takes a moment to fade.
+@Test func theWaitStartsWhenTheLastBitIsGone() throws {
+    let click = try #require(play(.redButton, every(upTo: 20) { $0 < 2 ? maybe : gone }))
+    #expect(click.0 == .quit && click.1 == 3)
+    let menu = try #require(play(.windowGone, every(upTo: 20) { $0 < 0.5 ? maybe : gone }))
+    #expect(menu.0 == .quit && menu.1 == 10.5)
+    let between = try #require(play(.windowGone, every(upTo: 25) { $0 >= 9 && $0 < 10 ? maybe : gone }))
+    #expect(between.0 == .quit && between.1 == 20)
+}
+
 @Test func whoMayBeQuit() {
     let rules = QuitRules(leaveAlone: ["com.spotify.client"])
     #expect(rules.mayQuit(bundleID: "com.apple.Notes", hasDockIcon: true))
@@ -81,18 +97,32 @@ private let open = Sighting(windows: .open(1)), gone = Sighting(windows: .none),
     #expect(!test.mayQuit(bundleID: "com.apple.Notes", hasDockIcon: true))
 }
 
+private let screens = [CGSize(width: 1710, height: 1107), CGSize(width: 1920, height: 1080)]
+
 @Test func whatCountsAsAWindow() {
-    let screens = [CGSize(width: 1710, height: 1107), CGSize(width: 1920, height: 1080)]
     func counts(_ layer: Int, _ width: Double, _ height: Double) -> Bool { countsAsWindow(layer: layer, size: CGSize(width: width, height: height), screens: screens) }
     #expect(counts(0, 800, 600))
     #expect(counts(3, 300, 200), "a player that floats on top")
     #expect(counts(8, 260, 180), "an alert waiting for an answer")
     #expect(counts(25, 1920, 1080) && counts(1000, 1710, 1107), "a game in old-style full screen")
     #expect(counts(25, 1710, 1074), "the same, below the notch")
-    #expect(!counts(25, 253, 92), "a menu bar icon")
+    #expect(!counts(25, 253, 92), "Claude's dictation panel")
+    #expect(!counts(25, 40, 37), "a menu bar icon")
     #expect(!counts(101, 300, 500), "a menu")
     #expect(!counts(0, 1710, 20), "a thin strip apps keep around")
     #expect(!counts(-2147483603, 1710, 1107), "the desktop")
+}
+
+@Test func whatMayBeAWindow() {
+    func maybe(_ layer: Int, _ width: Double, _ height: Double) -> Bool { mayBeWindow(layer: layer, size: CGSize(width: width, height: height), screens: screens) }
+    #expect(maybe(25, 960, 540), "VLC with Float on Top")
+    #expect(maybe(1000, 400, 300), "a panel above everything")
+    #expect(maybe(0, 300, 12), "a note rolled up to its title")
+    #expect(maybe(101, 300, 500), "a menu, so somebody is using the app")
+    #expect(!maybe(25, 40, 24) && !maybe(25, 300, 44), "menu bar icons, also on a Mac with a notch")
+    #expect(!maybe(0, 1710, 34), "the strip for the menu bar that apps keep around")
+    #expect(!maybe(0, 1, 1), "a window nobody can see")
+    #expect(!maybe(-2147483603, 1710, 1107), "the desktop")
 }
 
 @Test func spottingTheRedButton() {
