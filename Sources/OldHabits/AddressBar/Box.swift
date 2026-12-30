@@ -8,17 +8,6 @@ final class Box: NSPanel, NSTextFieldDelegate {
     var onCancel: () -> Void = {}
     let field = NSTextField()
     private let hint = NSTextField(labelWithString: Box.hintText)
-    /// Rounds the box. Done with a mask and not on the layer, because the shadow only follows a mask.
-    private static let corners: NSImage = {
-        let radius: CGFloat = 18
-        let image = NSImage(size: NSSize(width: radius * 2 + 1, height: radius * 2 + 1), flipped: false) { rect in
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
-    }()
 
     init(text: String, width: CGFloat) {
         super.init(contentRect: CGRect(x: 0, y: 0, width: width, height: 78),
@@ -30,10 +19,7 @@ final class Box: NSPanel, NSTextFieldDelegate {
         isReleasedWhenClosed = false
         collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
 
-        let back = NSVisualEffectView()
-        back.material = .popover
-        back.state = .active
-        back.maskImage = Box.corners
+        let back = NSVisualEffectView.rounded()
         contentView = back
 
         let icon = NSImageView(image: NSImage(systemSymbolName: "folder.fill", accessibilityDescription: "Folder") ?? NSImage())

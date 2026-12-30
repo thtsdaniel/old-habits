@@ -1,7 +1,8 @@
 import AppKit
 
-// Runs the real Old Habits against throwaway apps, with real clicks. Takes the mouse and the front window for
-// about five minutes. Start it with scripts/live-check.sh, from an app that is allowed to control the Mac.
+// Runs the real Old Habits against throwaway apps and files, with real clicks and keys. Takes the mouse, the front
+// window and the clipboard for about six minutes. Start it with scripts/live-check.sh, from an app that is allowed to
+// control the Mac.
 struct Case {
     let way: String, quits: Bool
     /// Without a click the windows have to stay gone for 10 seconds, so staying open means nothing before that.
@@ -38,6 +39,12 @@ let standIn = work.appending(path: "StandIn.app"), id = "io.ghostrev.oldhabits.s
 let settings = UserDefaults(suiteName: "io.ghostrev.oldhabits.livecheck")!
 
 func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+/// Waits until it is true, and says whether it ever was. A Mac on GitHub can take its time.
+func soon(_ isTrue: () -> Bool) -> Bool {
+    let end = Date().addingTimeInterval(10)
+    while !isTrue() { if Date() > end { return false }; wait(0.2) }
+    return true
+}
 func fail(_ why: String) -> Never { print(why); try? FileManager.default.removeItem(at: work); exit(1) }
 
 guard AXIsProcessTrusted() else { fail("Give the app you run this from permission to control the Mac first, so it can click.") }
@@ -47,11 +54,11 @@ if !NSRunningApplication.runningApplications(withBundleIdentifier: "io.ghostrev.
 }
 
 /// Wraps one of our built programs as an app of its own.
-func makeApp(_ program: String, at app: URL, id: String) throws {
+func makeApp(_ program: String, at app: URL, id: String, name: String? = nil) throws {
     let mac = app.appending(path: "Contents/MacOS")
     try FileManager.default.createDirectory(at: mac, withIntermediateDirectories: true)
     try FileManager.default.copyItem(at: here.appending(path: program), to: mac.appending(path: program))
-    let info: NSDictionary = ["CFBundleIdentifier": id, "CFBundleName": program, "CFBundleExecutable": program, "CFBundlePackageType": "APPL"]
+    let info: NSDictionary = ["CFBundleIdentifier": id, "CFBundleName": name ?? program, "CFBundleExecutable": program, "CFBundlePackageType": "APPL"]
     try info.write(to: app.appending(path: "Contents/Info.plist"))
 }
 func start(_ app: URL, _ arguments: [String]) -> NSRunningApplication? {
@@ -69,16 +76,18 @@ func start(_ app: URL, _ arguments: [String]) -> NSRunningApplication? {
 // program we start ourselves borrows our permissions.
 let front = NSWorkspace.shared.frontmostApplication
 let checked = work.appending(path: "OldHabitsCheck.app"), saidFile = work.appending(path: "old-habits.log")
+let apps = work.appending(path: "apps"), cmd = apps.appending(path: "cmd.app")
 do {
     try makeApp("StandIn", at: standIn, id: id)
     try makeApp("OldHabits", at: checked, id: "io.ghostrev.oldhabits.check")
+    try makeApp("Cmd", at: checked.appending(path: "Contents/Helpers/cmd.app"), id: "io.ghostrev.oldhabits.cmd", name: "cmd")
     try Data().write(to: saidFile)
 } catch { fail("Could not build the test apps: \(error)") }
 var read = 0
 /// What Old Habits wrote since the last time `read` was moved.
 func said() -> String { String(((try? String(contentsOf: saidFile, encoding: .utf8)) ?? "").dropFirst(read)) }
 settings.removePersistentDomain(forName: "io.ghostrev.oldhabits.livecheck")
-guard let habits = start(checked, ["--only", id, "--log", saidFile.path]) else { fail("Could not start Old Habits") }
+guard let habits = start(checked, ["--only", id, "--log", saidFile.path, "--apps", apps.path]) else { fail("Could not start Old Habits") }
 let ready = Date().addingTimeInterval(9)
 while !said().contains("self-check"), Date() < ready { wait(0.2) }
 print(said(), terminator: "")
@@ -105,28 +114,54 @@ func finder(_ line: String) -> String {
     NSAppleScript(source: "with timeout of 5 seconds\ntell application \"Finder\" to \(line)\nend timeout")?.executeAndReturnError(nil).stringValue ?? ""
 }
 
-/// Opens a scratch folder in Finder, presses the shortcut, types another folder and checks that Finder went there.
-/// Typing is sent to Old Habits alone, so if the box is missing the keys go nowhere.
-///
-/// Started by us, so it borrows our permission to control Finder and no question pops up.
-func checkAddressBar() {
-    let habits = Process()
-    habits.executableURL = here.appending(path: "OldHabits")
-    habits.arguments = ["--only", "nobody.at.all"]
-    do { try habits.run() } catch { fail("Could not start Old Habits: \(error)") }
-    defer { habits.terminate() }
-    wait(1)
-    let first = work.appending(path: "start"), goal = work.appending(path: "it's the goal")
-    for folder in [first, goal] { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
-    let source = CGEventSource(stateID: .hidSystemState)
-    func shortcut(_ flag: CGEventFlags) {
+func look(_ element: AXUIElement, _ name: String) -> AnyObject? {
+    var value: AnyObject?
+    AXUIElementCopyAttributeValue(element, name as CFString, &value)
+    return value
+}
+/// The parts of every window and question an app shows.
+func parts(of pid: pid_t, only kind: String? = nil) -> [[AXUIElement]] {
+    let windows = look(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? []
+    return windows.filter { kind == nil || look($0, kAXSubroleAttribute) as? String == kind }.map { look($0, kAXChildrenAttribute) as? [AXUIElement] ?? [] }
+}
+
+/// What the checks in Finder share. Old Habits is started by us here, so it borrows our permission to control Finder
+/// and no question pops up.
+final class FinderCheck {
+    let what: String
+    private let habits = Process()
+    private let source = CGEventSource(stateID: .hidSystemState)
+
+    init(_ what: String) {
+        self.what = what
+        habits.executableURL = here.appending(path: "OldHabits")
+        habits.arguments = ["--only", "nobody.at.all"]
+        do { try habits.run() } catch { fail("Could not start Old Habits: \(error)") }
+        wait(1)
+    }
+    /// Also closes our window, so a stray one never stays behind.
+    func stop() {
+        habits.terminate()
+        if folderInFront.contains(work.lastPathComponent) { _ = finder("close Finder window 1") }
+    }
+    /// Somebody using the Mac meanwhile is the usual reason for a failure, so it says who was in front.
+    func report(_ good: Bool, _ detail: String) {
+        print("\(good ? "PASS" : "FAIL") \(what): \(detail)")
+        if good { return }
+        failures += 1
+        print("  in front: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing"), Finder shows \(folderInFront)")
+    }
+
+    /// A shortcut, pressed for everybody to hear.
+    func press(_ code: CGKeyCode, _ flag: CGEventFlags, wait seconds: Double = 1) {
         for down in [true, false] {
-            let key = CGEvent(keyboardEventSource: source, virtualKey: 37, keyDown: down)
+            let key = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
             key?.flags = flag
             key?.post(tap: .cghidEventTap)
         }
-        wait(1)
+        wait(seconds)
     }
+    /// Typing goes to Old Habits alone, so if its box is missing the keys go nowhere.
     func send(_ code: CGKeyCode, _ text: String? = nil) {
         for down in [true, false] {
             let key = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
@@ -136,41 +171,269 @@ func checkAddressBar() {
         }
         wait(0.2)
     }
-    func boxIsOpen() -> Bool {
+    var boxIsOpen: Bool { shows(.floatingWindow) }
+    /// The short note that says files are cut.
+    var noteIsShown: Bool { shows(.statusWindow) }
+    private func shows(_ level: CGWindowLevelKey) -> Bool {
         (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[CFString: Any]] ?? []).contains {
-            $0[kCGWindowOwnerPID] as? pid_t == habits.processIdentifier && $0[kCGWindowLayer] as? Int == Int(CGWindowLevelForKey(.floatingWindow))
+            $0[kCGWindowOwnerPID] as? pid_t == habits.processIdentifier && $0[kCGWindowLayer] as? Int == Int(CGWindowLevelForKey(level))
         }
     }
-    func report(_ good: Bool, _ what: String) { if !good { failures += 1 }; print("\(good ? "PASS" : "FAIL") address bar: \(what)") }
-    let where_ = "get POSIX path of (target of Finder window 1 as alias)"
-
-    NSWorkspace.shared.open(first)
-    wait(1.5)
-    guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder", finder(where_).contains("/start") else {
-        return report(false, "the scratch folder did not come to the front in Finder")
+    /// Presses a button in a question Old Habits is asking. False when there is no such question.
+    func answer(_ button: String) -> Bool {
+        var found: AXUIElement?
+        guard soon({
+            found = parts(of: habits.processIdentifier).joined().first { look($0, kAXTitleAttribute) as? String == button }
+            return found != nil
+        }), let found else { return false }
+        report(soon { NSWorkspace.shared.frontmostApplication?.processIdentifier == habits.processIdentifier }, "the question is in front")
+        AXUIElementPerformAction(found, kAXPressAction as CFString)
+        return true
     }
-    shortcut(.maskControl)
-    report(boxIsOpen(), "Ctrl+L opens the box")
-    send(53)
+
+    /// Waits for files to leave the Desktop. When that is in iCloud, Finder first asks whether they may, and gets a yes
+    /// for our own files only.
+    func soonOffDesktop(_ isDone: () -> Bool) -> Bool {
+        soon {
+            let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier ?? 0
+            for question in parts(of: finder, only: kAXDialogSubrole) where question.contains(where: { (look($0, kAXValueAttribute) as? String ?? "").contains("Old Habits check") }) {
+                question.first { look($0, kAXTitleAttribute) as? String == "Move" }.map { _ = AXUIElementPerformAction($0, kAXPressAction as CFString) }
+            }
+            return isDone()
+        }
+    }
+    /// What is typed in the box, or in anything else of ours that has the keyboard.
+    var typed: String? {
+        look(AXUIElementCreateApplication(habits.processIdentifier), kAXFocusedUIElementAttribute).flatMap { look($0 as! AXUIElement, kAXValueAttribute) as? String }
+    }
+
+    var folderInFront: String { finder("get POSIX path of (target of Finder window 1 as alias)") }
+    var finderIsInFront: Bool { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" }
+    /// Opens the first folder in a window of its own, for `show` to change.
+    func open(_ folder: URL) -> Bool {
+        NSWorkspace.shared.open(folder)
+        wait(1.5)
+        let good = finderIsInFront && folderInFront.contains(work.lastPathComponent)
+        if !good { report(false, "the scratch folder did not come to the front in Finder") }
+        return good
+    }
+    func show(_ folder: URL) { _ = finder("set target of Finder window 1 to (POSIX file \"\(folder.path)\" as alias)"); wait(0.7) }
+    func select(_ file: URL) { _ = finder("select (POSIX file \"\(file.path)\" as alias)"); wait(0.7) }
+}
+
+/// Presses the shortcut, types another folder and checks that Finder went there.
+func checkAddressBar() {
+    let check = FinderCheck("address bar")
+    defer { check.stop() }
+    let first = work.appending(path: "start"), goal = work.appending(path: "it's the goal")
+    for folder in [first, goal] { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    guard check.open(first) else { return }
+    check.press(37, .maskControl)
+    check.report(check.boxIsOpen, "Ctrl+L opens the box")
+    check.send(53)
     wait(0.5)
-    report(!boxIsOpen(), "Esc closes it")
-    shortcut(.maskCommand)
-    report(boxIsOpen(), "Cmd+L opens the box")
-    send(0, goal.path)
-    send(36)
+    check.report(!check.boxIsOpen, "Esc closes it")
+    check.press(37, .maskCommand)
+    check.report(check.boxIsOpen, "Cmd+L opens the box")
+    check.send(0, goal.path)
+    check.send(36)
     wait(1)
-    report(finder(where_).contains("it's the goal"), "a typed path moves the Finder window")
-    report(!boxIsOpen(), "the box is gone afterwards")
-    if finder(where_).contains(work.lastPathComponent) { _ = finder("close Finder window 1") }
+    check.report(check.folderInFront.contains("it's the goal"), "a typed path moves the Finder window")
+    check.report(!check.boxIsOpen, "the box is gone afterwards")
     // An app of our own, because on a Mac with nothing else open the app from before is Finder.
     let other = start(standIn, ["only has to be in front", work.appending(path: "other.log").path, "0"])
     defer { other?.forceTerminate() }
     wait(1.5)
     guard let other, NSWorkspace.shared.frontmostApplication?.processIdentifier == other.processIdentifier else {
-        return report(false, "the throwaway app did not come to the front")
+        return check.report(false, "the throwaway app did not come to the front")
     }
-    shortcut(.maskControl)
-    report(!boxIsOpen(), "outside Finder the shortcut is left alone")
+    check.press(37, .maskControl)
+    check.report(!check.boxIsOpen, "outside Finder the shortcut is left alone")
+}
+
+func run(_ program: String, _ arguments: [String]) -> Bool {
+    let job = Process()
+    job.executableURL = URL(filePath: program)
+    job.arguments = arguments
+    job.standardOutput = FileHandle.nullDevice
+    job.standardError = FileHandle.nullDevice
+    do { try job.run() } catch { return false }
+    job.waitUntilExit()
+    return job.terminationStatus == 0
+}
+
+/// Cuts and pastes on a small disk of its own, so whatever goes in the Bin goes in that disk's Bin and leaves with it.
+func checkCutAndPaste() {
+    let check = FinderCheck("cut and paste")
+    let disk = work.appending(path: "disk"), image = work.appending(path: "disk.dmg")
+    try? FileManager.default.createDirectory(at: disk, withIntermediateDirectories: true)
+    guard run("/usr/bin/hdiutil", ["create", "-size", "20m", "-fs", "APFS", "-volname", "Old Habits check", image.path]),
+          run("/usr/bin/hdiutil", ["attach", "-nobrowse", "-mountpoint", disk.path, image.path]) else {
+        check.stop()
+        return check.report(false, "could not make a scratch disk")
+    }
+    defer { check.stop(); wait(0.5); _ = run("/usr/bin/hdiutil", ["detach", "-force", disk.path]) }
+    let from = disk.appending(path: "from"), to = disk.appending(path: "to"), far = work.appending(path: "another disk")
+    for folder in [from, to, far] { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    func put(_ text: String, _ file: URL) { try? text.write(to: file, atomically: true, encoding: .utf8) }
+    func text(_ folder: URL, _ name: String) -> String? { try? String(contentsOf: folder.appending(path: name), encoding: .utf8) }
+    func cut(_ name: String, thenShow folder: URL) {
+        check.show(from)
+        check.select(from.appending(path: name))
+        check.press(7, .maskControl)
+        check.show(folder)
+    }
+    func paste() { check.press(9, .maskControl) }
+    func isIn(_ folder: URL, notIn other: URL, _ name: String) -> Bool { soon { text(folder, name) == "new" && text(other, name) == nil } }
+    /// For what should not happen there is nothing to wait for but time.
+    func stays(_ name: String) -> Bool { wait(2); return text(from, name) == "new" && text(to, name) == nil }
+    for name in ["one.txt", "two.txt", "three.txt"] { put("new", from.appending(path: name)) }
+    put("old", to.appending(path: "two.txt"))
+
+    guard check.open(from) else { return }
+    _ = finder("set selection to {}")
+    check.press(7, .maskControl, wait: 0.7)
+    check.report(!check.noteIsShown, "with nothing selected there is no note")
+    check.select(from.appending(path: "one.txt"))
+    check.press(7, .maskControl, wait: 0.7)
+    check.report(check.noteIsShown, "a note says that a file is cut")
+    check.report(soon { !check.noteIsShown }, "the note goes away by itself")
+    check.show(to)
+    paste()
+    check.report(isIn(to, notIn: from, "one.txt"), "Ctrl+X and Ctrl+V move a file")
+    check.press(6, .maskControl)
+    check.report(isIn(from, notIn: to, "one.txt"), "Ctrl+Z puts it back")
+
+    cut("one.txt", thenShow: to)
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString("Old Habits check", forType: .string)
+    paste()
+    check.report(stays("one.txt"), "copying something else cancels the cut")
+
+    cut("one.txt", thenShow: to)
+    check.press(37, .maskControl)
+    paste()
+    check.report(check.boxIsOpen && stays("one.txt"), "with the address bar open nothing is moved")
+    check.send(53)
+
+    cut("two.txt", thenShow: to)
+    paste()
+    check.report(check.answer("Skip"), "a name already in use is asked about")
+    check.report(soon { check.finderIsInFront }, "Finder is in front again after the question")
+    wait(2)
+    check.report(text(from, "two.txt") == "new" && text(to, "two.txt") == "old", "Skip changes nothing")
+    paste()
+    check.report(check.answer("Replace") && isIn(to, notIn: from, "two.txt"), "Replace puts the new one in its place")
+    // Looking in a Bin can need a permission this check may not have.
+    let bin = disk.appending(path: ".Trashes/\(getuid())")
+    if (try? FileManager.default.contentsOfDirectory(atPath: bin.path)) == nil { print("  (not allowed to look in the Bin, so that is not checked)") } else {
+        check.report(text(bin, "two.txt") == "old", "the replaced one is in the Bin")
+    }
+
+    cut("three.txt", thenShow: far)
+    paste()
+    check.report(isIn(far, notIn: from, "three.txt"), "a file moves to another disk")
+}
+
+/// The Desktop has no window and Recents is no folder, so these are the two places where a paste could go wrong.
+/// Puts two files on the Desktop for a moment, through Finder, and takes them away again.
+func checkDesktopAndRecents() {
+    let check = FinderCheck("desktop and recents")
+    let from = work.appending(path: "off the desktop"), tag = UUID().uuidString.prefix(8)
+    let first = "Old Habits check \(tag) 1.txt", second = "Old Habits check \(tag) 2.txt"
+    try? FileManager.default.createDirectory(at: from, withIntermediateDirectories: true)
+    for name in [first, second] { try? "new".write(to: from.appending(path: name), atomically: true, encoding: .utf8) }
+    func isHere(_ name: String) -> Bool { FileManager.default.fileExists(atPath: from.appending(path: name).path) }
+    func isOnDesktop(_ name: String) -> Bool { finder("get (exists file \"\(name)\" of desktop) as text") == "true" }
+    func selectOnDesktop(_ name: String) { _ = finder("select file \"\(name)\" of desktop"); wait(0.7) }
+    defer {
+        // Only there if something went wrong. Not through Finder, which may be waiting for an answer.
+        for name in [first, second] { try? FileManager.default.removeItem(at: .homeDirectory.appending(path: "Desktop/\(name)")) }
+        check.show(from)
+        check.stop()
+    }
+
+    guard check.open(from) else { return }
+    _ = finder("move (POSIX file \"\(from.appending(path: first).path)\" as alias) to desktop")
+    check.select(from.appending(path: second))
+    check.press(7, .maskControl)
+    selectOnDesktop(first)
+    check.press(9, .maskControl)
+    check.report(soon { isOnDesktop(second) && !isHere(second) }, "with a window open, a paste on the Desktop goes to the Desktop")
+    check.press(6, .maskControl)
+    check.report(check.soonOffDesktop { isHere(second) && !isOnDesktop(second) }, "Ctrl+Z takes it off the Desktop again")
+
+    selectOnDesktop(first)
+    check.press(7, .maskControl)
+    _ = finder("activate Finder window 1")
+    check.press(3, [.maskCommand, .maskShift], wait: 2)
+    check.report(!check.folderInFront.contains(work.lastPathComponent), "Recents is in front")
+    check.press(9, .maskControl)
+    check.report(check.answer("OK"), "a paste in Recents is refused")
+    check.report(isOnDesktop(first), "and the file stays where it was")
+    check.show(from)
+    check.press(9, .maskControl)
+    check.report(check.soonOffDesktop { isHere(first) && !isOnDesktop(first) }, "in a folder it can still be pasted")
+}
+
+/// The same with Cmd+X and Cmd+V chosen in the menu. Above all, Finder and the address bar must get their keys back.
+func checkCutWithCmd() {
+    settings.set(true, forKey: "cutPaste.withCmd")
+    defer { settings.removeObject(forKey: "cutPaste.withCmd") }
+    let check = FinderCheck("cut and paste with Cmd")
+    defer { check.stop() }
+    let from = work.appending(path: "cmd from"), to = work.appending(path: "cmd to")
+    for folder in [from, to] { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    func isThere(_ folder: URL, _ name: String) -> Bool { FileManager.default.fileExists(atPath: folder.appending(path: name).path) }
+    for name in ["one.txt", "two.txt", "three.txt"] { try? "new".write(to: from.appending(path: name), atomically: true, encoding: .utf8) }
+    func press(_ key: CGKeyCode, on name: String, in folder: URL, thenShow next: URL) {
+        check.show(folder)
+        check.select(folder.appending(path: name))
+        check.press(key, .maskCommand)
+        check.show(next)
+    }
+
+    guard check.open(from) else { return }
+    press(7, on: "one.txt", in: from, thenShow: to)
+    check.press(9, .maskCommand)
+    check.report(soon { isThere(to, "one.txt") && !isThere(from, "one.txt") }, "Cmd+X and Cmd+V move a file")
+
+    press(8, on: "one.txt", in: to, thenShow: from)
+    check.press(9, .maskCommand)
+    check.report(soon { isThere(to, "one.txt") && isThere(from, "one.txt") }, "after that, Cmd+C and Cmd+V copy as always")
+
+    press(7, on: "two.txt", in: from, thenShow: from)
+    press(8, on: "three.txt", in: from, thenShow: to)
+    check.press(9, .maskCommand)
+    check.report(soon { isThere(to, "three.txt") } && isThere(from, "three.txt") && isThere(from, "two.txt") && !isThere(to, "two.txt"),
+                 "copying another file cancels the cut, and that one is pasted")
+
+    press(7, on: "two.txt", in: from, thenShow: to)
+    check.press(37, .maskControl)
+    let before = check.typed ?? ""
+    check.press(7, .maskCommand)
+    check.report(!before.isEmpty && check.typed == "", "in the address bar Cmd+X cuts text")
+    check.press(9, .maskCommand)
+    check.report(!before.isEmpty && check.typed == before && !isThere(to, "two.txt"), "in the address bar Cmd+V pastes text")
+    check.send(53)
+}
+
+/// Opens the app Spotlight would find. Spotlight itself takes its own time to notice new apps, so it is left out.
+func checkCmd() {
+    func report(_ good: Bool, _ detail: String) { if !good { failures += 1 }; print("\(good ? "PASS" : "FAIL") cmd: \(detail)") }
+    func terminal() -> NSRunningApplication? { NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Terminal").first }
+    func windows() -> Int {
+        (CGWindowListCopyWindowInfo([.excludeDesktopElements], kCGNullWindowID) as? [[CFString: Any]] ?? []).filter {
+            $0[kCGWindowOwnerPID] as? pid_t == terminal()?.processIdentifier && $0[kCGWindowLayer] as? Int == 0
+        }.count
+    }
+    report(FileManager.default.fileExists(atPath: cmd.path), "the app is there")
+    let wasRunning = terminal() != nil, before = windows()
+    _ = start(cmd, [])
+    let end = Date().addingTimeInterval(8)
+    while windows() <= before, Date() < end { wait(0.2) }
+    report(windows() > before, "it opens a Terminal window")
+    if wasRunning { print("  (the new Terminal window stays open, close it yourself)") } else { terminal()?.terminate() }
 }
 
 var failures = 0
@@ -197,12 +460,9 @@ for test in cases where wanted.isEmpty || wanted.contains(where: test.way.contai
     wait(0.6)
 }
 habits.terminate()
-if wanted.isEmpty || wanted.contains("address bar") { checkAddressBar() }
+for (name, check) in [("address bar", checkAddressBar), ("cut and paste", checkCutAndPaste), ("desktop and recents", checkDesktopAndRecents), ("cut and paste with Cmd", checkCutWithCmd), ("cmd", checkCmd)] where wanted.isEmpty || wanted.contains(name) { check() }
 settings.removePersistentDomain(forName: "io.ghostrev.oldhabits.livecheck")
-let forget = Process()
-forget.executableURL = URL(filePath: "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister")
-forget.arguments = ["-u", standIn.path, checked.path]
-try? forget.run(); forget.waitUntilExit()
+_ = run("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", ["-u", standIn.path, checked.path, cmd.path])
 try? FileManager.default.removeItem(at: work)
 front?.activate()
 print(failures == 0 ? "all good" : "\(failures) failed")

@@ -40,7 +40,7 @@ main() {
   curl -fsSL -o "$TMP/Old-Habits.zip.sha256" "$from/Old-Habits.zip.sha256" || stop "the download failed."
   (cd "$TMP" && shasum -a 256 -c Old-Habits.zip.sha256 >/dev/null 2>&1) || stop "the download is damaged. Try again."
   ditto -x -k "$TMP/Old-Habits.zip" "$TMP/new"
-  codesign --verify --strict -R "=identifier \"io.ghostrev.oldhabits\" and certificate leaf = H\"$RELEASE_KEY\"" "$TMP/new/$app" 2>/dev/null \
+  codesign --verify --strict --deep -R "=identifier \"io.ghostrev.oldhabits\" and certificate leaf = H\"$RELEASE_KEY\"" "$TMP/new/$app" 2>/dev/null \
     || stop "the app is not signed with the Old Habits key. Please report this."
 
   # The new copy goes in next to the old one first, so a full disk or a Ctrl+C never leaves you with neither.

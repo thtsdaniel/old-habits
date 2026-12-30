@@ -2,7 +2,7 @@
 import PackageDescription
 
 // HabitsCore holds every decision (pure, tested). OldHabits is the Mac side: windows, clicks, Finder, the
-// menu. LiveCheck runs the real thing against StandIn, a throwaway app, so nobody's real apps are touched.
+// menu. Cmd is the small app Spotlight finds. LiveCheck runs the real thing against StandIn, a throwaway app, so nobody's real apps are touched.
 let package = Package(
     name: "OldHabits",
     platforms: [.macOS("15.0")],
@@ -13,6 +13,11 @@ let package = Package(
             name: "OldHabits",
             dependencies: ["HabitsCore"],
             path: "Sources/OldHabits",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .executableTarget(
+            name: "Cmd",
+            path: "Sources/Cmd",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .executableTarget(

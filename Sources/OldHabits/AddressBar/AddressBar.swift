@@ -6,41 +6,24 @@ import HabitsCore
 /// Cmd+L or Ctrl+L puts a small box over the front Finder window.
 final class AddressBar: NSObject, Habit, NSWindowDelegate {
     let id = "addressBar"
-    let look = HabitLook(title: "Address bar in Finder", detail: "Press Ctrl+L or Cmd+L", symbol: "character.cursor.ibeam", tint: .blue)
+    let look = HabitLook(title: "Address bar in Finder", detail: "Press Ctrl+L or ⌘+L", symbol: "character.cursor.ibeam", tint: .blue)
 
     private let home = NSHomeDirectory()
-    private var observer: NSObjectProtocol?
-    private var keys: [HotKey] = []
+    private var shortcuts: FinderShortcuts?
     private var box: Box?
     private var folder: String?
     private var working = false
-    private var asking = false
 
     func start() {
-        guard observer == nil else { return }
-        observer = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-        ) { [weak self] note in
-            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            self?.listen(app?.bundleIdentifier == Finder.id)
-        }
-        listen(NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Finder.id)
+        guard shortcuts == nil else { return }
+        shortcuts = FinderShortcuts(for: "address bar", whileTyping: true, [cmdKey, controlKey].map { modifier in
+            .init(letter: "l", modifier: modifier) { [weak self] in self?.open() }
+        })
     }
 
     func stop() {
-        observer.map(NSWorkspace.shared.notificationCenter.removeObserver)
-        observer = nil
-        keys = []
+        shortcuts = nil
         close()
-    }
-
-    /// The shortcut belongs to us only while Finder is in front. Everywhere else, browsers above all, it is theirs.
-    private func listen(_ on: Bool) {
-        guard on != !keys.isEmpty else { return }
-        keys = on ? [cmdKey, controlKey].compactMap { modifier in
-            HotKey(keyCode: kVK_ANSI_L, modifiers: modifier) { [weak self] in self?.open() }
-        } : []
-        if on, keys.isEmpty { Log.write("address bar: another app owns both shortcuts") }
     }
 
     // MARK: the box
@@ -48,19 +31,11 @@ final class AddressBar: NSObject, Habit, NSWindowDelegate {
     /// Pressing the shortcut again while the box is open selects the text again, like in a browser.
     private func open() {
         if let box { return focus(box) }
-        guard !asking else { return }
-        asking = true
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let allowed = Permission.finder()
-            DispatchQueue.main.async {
-                self?.asking = false
-                allowed ? self?.show() : self?.explainPermission()
-            }
-        }
+        Finder.whenAllowed { [weak self] in self?.show() }
     }
 
     private func show() {
-        guard observer != nil, box == nil else { return }
+        guard shortcuts != nil, box == nil else { return }
         do {
             let front = try Finder.front()
             folder = front.folder
@@ -75,7 +50,7 @@ final class AddressBar: NSObject, Habit, NSWindowDelegate {
             self.box = box
             focus(box)
         } catch {
-            say("Old Habits couldn't read the Finder window", (error as? Finder.Failure)?.why ?? error.localizedDescription)
+            NSAlert.say("Old Habits couldn't read the Finder window", (error as? Finder.Failure)?.why ?? error.localizedDescription)
         }
     }
 
@@ -129,25 +104,5 @@ final class AddressBar: NSObject, Habit, NSWindowDelegate {
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isFolder) else { return .missing }
         // An app or a document made of many files is a folder on disk, but nobody means to look inside it.
         return isFolder.boolValue && !NSWorkspace.shared.isFilePackage(atPath: path) ? .folder : .file
-    }
-
-    // MARK: when it cannot work
-
-    private func explainPermission() {
-        let alert = NSAlert()
-        alert.messageText = "Old Habits needs to be allowed to control Finder"
-        alert.informativeText = "That is how the address bar knows which folder you're in. In System Settings, open Privacy & Security, then Automation, and switch on Finder under Old Habits."
-        alert.addButton(withTitle: "Open Settings")
-        alert.addButton(withTitle: "Not Now")
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn { Permission.openSettings("Privacy_Automation") }
-    }
-
-    private func say(_ what: String, _ why: String) {
-        let alert = NSAlert()
-        alert.messageText = what
-        alert.informativeText = why
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
     }
 }

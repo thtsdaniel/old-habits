@@ -25,7 +25,7 @@ security list-keychains -d user -s "$KEYCHAIN" ${LIST[@]+"${LIST[@]}"}
 
 OLD_HABITS_SIGN_AS="Old Habits Release" OLD_HABITS_KEYCHAIN="$KEYCHAIN" scripts/bundle.sh --universal
 WANT="${OLD_HABITS_WANT:-$(sed -n 's/^RELEASE_KEY="\([0-9a-f]*\)".*/\1/p' install.sh)}"
-codesign --verify --strict -R "=identifier \"io.ghostrev.oldhabits\" and certificate leaf = H\"$WANT\"" "dist/Old Habits.app" \
+codesign --verify --strict --deep -R "=identifier \"io.ghostrev.oldhabits\" and certificate leaf = H\"$WANT\"" "dist/Old Habits.app" \
   || { echo "The key does not match RELEASE_KEY in install.sh, so nobody could install this."; exit 1; }
 rm -rf "$OUT"; mkdir -p "$OUT"
 ditto -c -k --keepParent "dist/Old Habits.app" "$OUT/Old-Habits.zip"

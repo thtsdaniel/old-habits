@@ -1,5 +1,5 @@
 name: Something is wrong
-description: An app that should quit doesn't, one that shouldn't does, or the address bar acts up.
+description: An app that should quit doesn't, one that shouldn't does, or something goes wrong in Finder.
 body:
   - type: dropdown
     id: what
@@ -9,6 +9,8 @@ body:
         - An app quit that should have stayed open
         - An app didn't quit when I closed its last window
         - The address bar did something wrong, or nothing
+        - Cut and paste did something wrong, or nothing
+        - Typing cmd in Spotlight doesn't open Terminal
         - The menu bar icon is a warning triangle
         - Installing or updating failed
         - Something else

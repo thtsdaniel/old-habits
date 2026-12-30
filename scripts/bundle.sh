@@ -25,33 +25,44 @@ for option in "$@"; do
   esac
 done
 
-swift build -c release --product "$EXEC" --package-path "$ROOT" ${FOR[@]+"${FOR[@]}"}
-rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$ROOT/.build/$PLACE/$EXEC" "$APP/Contents/MacOS/$EXEC"
-[ -f "$ROOT/Resources/AppIcon.icns" ] && cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/"
-cat > "$APP/Contents/Info.plist" <<PLIST
+for program in "$EXEC" Cmd; do
+  swift build -c release --product "$program" --package-path "$ROOT" ${FOR[@]+"${FOR[@]}"}
+done
+
+# Puts one app together: where it goes, its program, its name, its id, and anything extra for its Info.plist.
+make_app() {
+  local app="$1" program="$2" name="$3" id="$4" extra="$5"
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  cp "$ROOT/.build/$PLACE/$program" "$app/Contents/MacOS/$program"
+  cp "$ROOT/Resources/AppIcon.icns" "$app/Contents/Resources/"
+  cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>$NAME</string>
-  <key>CFBundleDisplayName</key><string>$NAME</string>
-  <key>CFBundleExecutable</key><string>$EXEC</string>
+  <key>CFBundleName</key><string>$name</string>
+  <key>CFBundleDisplayName</key><string>$name</string>
+  <key>CFBundleExecutable</key><string>$program</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>CFBundleIdentifier</key><string>$ID</string>
+  <key>CFBundleIdentifier</key><string>$id</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
-  <key>NSAppleEventsUsageDescription</key><string>The address bar asks Finder which folder you are in, and moves the window when you type a path.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>MIT licence</string>
+  $extra
 </dict>
 </plist>
 PLIST
+}
+rm -rf "$APP"
+make_app "$APP" "$EXEC" "$NAME" "$ID" "<key>NSAppleEventsUsageDescription</key><string>Old Habits asks Finder which folder you are in and which files are selected. It opens the folder you type and moves the files you cut.</string>"
+# The habit "cmd in Spotlight" copies this one to where Spotlight looks.
+CMD="$APP/Contents/Helpers/cmd.app"
+make_app "$CMD" Cmd cmd "$ID.cmd" ""
 
 SIGN="${OLD_HABITS_SIGN_AS:-}"; IN=()
 [ -n "${OLD_HABITS_KEYCHAIN:-}" ] && IN=(--keychain "$OLD_HABITS_KEYCHAIN")
@@ -71,8 +82,10 @@ cat > "$MAY" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>com.apple.security.automation.apple-events</key><true/></dict></plist>
 PLIST
+# The one inside first, because the signature of the outer app covers it.
+codesign --force --options runtime --sign "${SIGN:--}" ${IN[@]+"${IN[@]}"} --identifier "$ID.cmd" "$CMD"
 codesign --force --options runtime --entitlements "$MAY" --sign "${SIGN:--}" ${IN[@]+"${IN[@]}"} --identifier "$ID" "$APP"
-codesign --verify --strict "$APP"
+codesign --verify --strict --deep "$APP"
 echo "built $APP ($VERSION, $(lipo -archs "$APP/Contents/MacOS/$EXEC"))"
 
 if [ "$INSTALL" = yes ]; then

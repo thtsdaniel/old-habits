@@ -11,6 +11,7 @@ Only the latest release gets fixes. To update, run the install command again.
 ## What matters most here
 
 - Getting Old Habits to quit an app without the person closing it, or to lose their work.
+- Getting it to move or replace files the person didn't cut.
 - Using its permission to control Finder from another program.
 - Getting the address bar to run something that wasn't typed, for example through the name of a folder.
 - Getting `install.sh` to install anything that isn't signed with the Old Habits key.

@@ -2,8 +2,8 @@ import AppKit
 import ApplicationServices
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    /// `--only <id prefix> --log <file>` is for the live check: it touches no app outside that prefix, writes down
-    /// what it does, keeps its own settings, and shows no menu bar icon.
+    /// `--only <id prefix> --log <file> --apps <folder>` is for the live check: it touches no app outside that prefix,
+    /// writes down what it does, puts apps in that folder, keeps its own settings, and shows no menu bar icon.
     private let only = value(after: "--only")
     private static func value(after flag: String) -> String? {
         let args = CommandLine.arguments
@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var habits: [Habit] = [
         RedButton(settings: settings, only: only),
         AddressBar(),
+        CutPaste(settings: settings),
+        SpotlightCmd(folder: only == nil ? .homeDirectory.appending(path: "Applications/Old Habits") : Self.value(after: "--apps").map { URL(filePath: $0) }),
     ]
     private var statusItem: NSStatusItem?
     private var attention: Timer?
@@ -77,19 +79,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }, title: habit.look.title)
         }
         menu.addItem(.separator())
+        // Going from a wide panel to a narrow one, macOS keeps its left edge. On the left side of the menu that leaves a
+        // gap, and the menu closes when the pointer crosses it. With one width for all of them there is none.
+        let panels = extras.compactMap(\.submenu), widest = panels.map(\.size.width).max() ?? 0
+        panels.forEach { $0.minimumWidth = widest }
         extras.forEach(menu.addItem)
         let login = menu.addItem(withTitle: "Start at Login", action: #selector(toggleLogin), keyEquivalent: "")
         login.target = self
         login.state = StartAtLogin.isOn ? .on : .off
         login.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit Old Habits", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit Old Habits", action: #selector(quit), keyEquivalent: "q").target = self
     }
 
     private func turn(_ habit: Habit, on: Bool) {
         settings.set(habit, on: on)
         on ? habit.start() : habit.stop()
         showWhetherItWorks()
+    }
+
+    /// Every habit cleans up after itself, so somebody who quits and bins the app has nothing left over. Logging out and
+    /// updating don't come through here, and leave everything where it is.
+    @objc private func quit() {
+        habits.forEach { $0.stop() }
+        NSApp.terminate(nil)
     }
 
     @objc private func toggleLogin() { StartAtLogin.set(!StartAtLogin.isOn) }

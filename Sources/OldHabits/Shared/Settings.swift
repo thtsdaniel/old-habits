@@ -14,6 +14,12 @@ final class Settings {
         set { store.set(newValue.sorted(), forKey: "redButton.leaveAlone") }
     }
 
+    /// Cmd+X and Cmd+V for files, and not Ctrl+X and Ctrl+V.
+    var cutsWithCmd: Bool {
+        get { store.bool(forKey: "cutPaste.withCmd") }
+        set { store.set(newValue, forKey: "cutPaste.withCmd") }
+    }
+
     /// Whether the welcome window has been shown.
     var welcomed: Bool {
         get { store.bool(forKey: "welcomed") }

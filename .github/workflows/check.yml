@@ -28,10 +28,10 @@ jobs:
       - name: Build for Apple and Intel Macs
         timeout-minutes: 10
         run: |
-          for product in OldHabits StandIn LiveCheck; do
+          for product in OldHabits Cmd StandIn LiveCheck; do
             swift build -c release --product "$product" --arch arm64 --arch x86_64
           done
-          tar -cf programs.tar -C .build/apple/Products/Release OldHabits StandIn LiveCheck
+          tar -cf programs.tar -C .build/apple/Products/Release OldHabits Cmd StandIn LiveCheck
       - name: Sign a release with a throwaway key
         timeout-minutes: 10
         run: scripts/try-release.sh

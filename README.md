@@ -10,7 +10,9 @@ A small menu bar app that brings back the Windows habits you miss, one at a time
 
 [![macOS 15 or later](https://img.shields.io/badge/macOS-15%2B-3F7471?style=flat-square&labelColor=3B372E)](#install)
 [![Apple and Intel Macs](https://img.shields.io/badge/Macs-Apple%20%2B%20Intel-3F7471?style=flat-square&labelColor=3B372E)](#install)
+[![Scary permission: none](https://img.shields.io/badge/scary%20permission-none-3F7471?style=flat-square&labelColor=3B372E)](#what-it-can-and-cannot-see)
 [![Network code: none](https://img.shields.io/badge/network%20code-none-3F7471?style=flat-square&labelColor=3B372E)](#what-it-can-and-cannot-see)
+[![Tests](https://img.shields.io/github/actions/workflow/status/thtsdaniel/old-habits/check.yml?branch=main&label=tests&style=flat-square&labelColor=3B372E)](https://github.com/thtsdaniel/old-habits/actions/workflows/check.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-3F7471?style=flat-square&labelColor=3B372E)](LICENSE)
 
 [Install](#install) · [What it can see](#what-it-can-and-cannot-see) · [Fix a problem](#if-something-goes-wrong) · [How it works](#how-it-works) · [Add a habit](#add-a-habit)
@@ -49,6 +51,26 @@ Explorer lets you type into the address bar. In Finder, press <kbd>Ctrl</kbd> <k
 | `claude` | Claude Code starts in this folder |
 | `~/Downloads`, or any path | Finder goes there. If it is a file, it opens |
 | `\\server\folder` | Your Mac connects to that network folder |
+
+### Cut and paste moves files
+
+Finder can copy files with the keyboard, but it has no Cut for them. Now it works the way Explorer does:
+
+| Press | What happens |
+| --- | --- |
+| <kbd>Ctrl</kbd> <kbd>X</kbd> | The selected files are cut, and a short note says so |
+| <kbd>Ctrl</kbd> <kbd>V</kbd> | They move to the folder you are in |
+| <kbd>Ctrl</kbd> <kbd>Z</kbd> | The last move is undone |
+
+If a name is already used there, you are asked first, and a file you replace goes in the Bin.
+
+Swapped Ctrl and Cmd on your keyboard? Choose ⌘+X and ⌘+V in the menu, under **Cut and Paste Files With**. Copying with Cmd+C still works as before, but Cmd+X can't cut text any more while you rename a file. Undo stays Ctrl+Z.
+
+### "cmd" in Spotlight opens Terminal
+
+On Windows it's the Windows key, `cmd`, Enter. Here it's <kbd>Cmd</kbd> <kbd>Space</kbd>, `cmd`, Enter, and a new Terminal window opens in your home folder.
+
+For Spotlight to find something, a tiny app called cmd goes in the Applications folder inside your home folder. Switch the habit off or quit Old Habits from its menu, and it is gone.
 
 ## Install
 
@@ -93,8 +115,9 @@ gh attestation verify Old-Habits.zip --repo thtsdaniel/old-habits
 ## What it can and cannot see
 
 - **The red button needs no permission.** It never asks for Accessibility, which macOS 27.3 calls System & App Protection Override. It sees where you click and how many windows an app has open, not their titles or contents.
-- **The address bar asks to control Finder**, the first time you use it. That is how it knows which folder you are in and changes it.
-- **It notices mouse clicks, not typing.** The address bar shortcut is registered with macOS, which reports that one shortcut and nothing else.
+- **The address bar and cut and paste ask to control Finder**, once, the first time you use one of them. That is how they know which folder you are in and which files are selected, and how files get moved.
+- **It notices mouse clicks, not typing.** The shortcuts are registered with macOS, which reports those few and nothing else, and only while Finder is in front.
+- **It never reads your clipboard.** Files you cut are put on it, the way copying does.
 - **There is no network code in it.** Nothing is collected or sent.
 
 ## If something goes wrong
@@ -104,7 +127,8 @@ gh attestation verify Old-Habits.zip --repo thtsdaniel/old-habits
 | The menu bar icon is a warning triangle | The self-check failed, so the red button doesn't work on this version of macOS yet |
 | An app should stay open | Tick it under **Keep These Apps Running** |
 | An app will not quit | Check that it isn't ticked there. Then see what Old Habits decided, with the command below |
-| The address bar does nothing | Finder has to be in front, and Old Habits needs Finder switched on under System Settings, Privacy & Security, Automation |
+| Spotlight doesn't find `cmd` | Give it a minute, new apps take a moment to show up |
+| The address bar or cut and paste does nothing | Finder has to be in front, and Old Habits needs Finder switched on under System Settings, Privacy & Security, Automation |
 
 ```bash
 /usr/bin/log show --last 10m --info --predicate 'subsystem == "io.ghostrev.oldhabits"'
@@ -125,6 +149,8 @@ When in doubt, the app is left alone. That covers the awkward ones:
 - minimised windows, and windows on another Space
 - menu bar apps, whose panels close all the time
 - macOS not giving a clear answer
+
+In cut and paste, Finder does the moving and Old Habits checks afterwards what arrived. To another disk Finder only makes a copy, so the original goes in the Bin, but only once the copy is really there. A network disk has no Bin, so there the original stays where it is.
 
 > [!NOTE]
 > Apps keep closed windows around, and telling those from minimised ones needs macOS calls that Apple does not document. So after every macOS update, Old Habits opens, closes and minimises a see-through window of its own to check that the answers still make sense. If they don't, it quits nothing and shows a warning in the menu bar.
@@ -149,7 +175,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first if you want it to go in here.
 Then run `swift test`, and `scripts/live-check.sh` if it touches windows or clicks.
 
 > [!IMPORTANT]
-> The live check opens throwaway apps and clicks for real for about five minutes, so leave the mouse alone. The app you run it from needs permission to control the Mac, so it can click. Old Habits itself runs without any.
+> The live check opens throwaway apps and files, clicks and presses keys for real, and uses the clipboard, so leave your Mac alone for about six minutes. The app you run it from needs permission to control the Mac, so it can click. Old Habits itself runs without any.
 
 ## Licence
 
