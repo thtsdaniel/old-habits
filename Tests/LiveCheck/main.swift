@@ -136,16 +136,20 @@ func parts(of pid: pid_t, only kind: String? = nil) -> [[AXUIElement]] {
 /// and no question pops up.
 final class FinderCheck {
     let what: String
-    private let habits = Process()
+    private let habits = Process(), log = work.appending(path: "finder \(UUID().uuidString).log")
     private let source = CGEventSource(stateID: .hidSystemState)
 
     init(_ what: String) {
         self.what = what
         habits.executableURL = here.appending(path: "OldHabits")
-        habits.arguments = ["--only", "nobody.at.all"]
+        try? Data().write(to: log)
+        habits.arguments = ["--only", "nobody.at.all", "--log", log.path]
         do { try habits.run() } catch { fail("Could not start Old Habits: \(error)") }
         wait(1)
     }
+    /// How many moves Old Habits says are done. The files can be there before that, while Finder still puts the originals
+    /// in the Bin, and until then Ctrl+Z only beeps.
+    var moves: Int { ((try? String(contentsOf: log, encoding: .utf8)) ?? "").components(separatedBy: "paste: ").count - 1 }
     /// Also closes our window, so a stray one never stays behind.
     func stop() {
         habits.terminate()
@@ -226,14 +230,15 @@ final class FinderCheck {
         return good
     }
     func show(_ folder: URL) { _ = finder("set target of Finder window 1 to (POSIX file \"\(folder.path)\" as alias)"); wait(0.7) }
-    /// By name in its folder, because `as alias` would select what a symlink points to. Finder can be a moment behind the
-    /// disk, so it is told to look and asked again until it has them all.
+    /// Asked again until Finder has them all. As an alias first: selected by name, a file that only just arrived can't be
+    /// copied with Cmd+C on macOS 15. But an alias of a symlink is what it points to, so those need their name.
     func select(_ files: URL...) {
-        let items = files.map { "item \"\($0.lastPathComponent)\" of (POSIX file \"\($0.deletingLastPathComponent().path)\" as alias)" }
-        var selected = ""
+        let aliases = files.map { "(POSIX file \"\($0.path)\" as alias)" }
+        let names = files.map { "item \"\($0.lastPathComponent)\" of (POSIX file \"\($0.deletingLastPathComponent().path)\" as alias)" }
+        var selected = "", tries = 0
         let done = soon {
-            _ = finder("update (POSIX file \"\(files[0].deletingLastPathComponent().path)\" as alias)")
-            _ = finder("select {\(items.joined(separator: ", "))}")
+            _ = finder("select {\((tries.isMultiple(of: 2) ? aliases : names).joined(separator: ", "))}")
+            tries += 1
             wait(0.3)
             selected = script("""
             tell application "Finder"
@@ -324,7 +329,7 @@ func checkCutAndPaste() {
     check.report(soon { !check.noteIsShown }, "the note goes away by itself")
     check.show(to)
     paste()
-    check.report(isIn(to, notIn: from, "one.txt"), "Ctrl+X and Ctrl+V move a file")
+    check.report(isIn(to, notIn: from, "one.txt") && soon { check.moves == 1 }, "Ctrl+X and Ctrl+V move a file")
     check.press(6, .maskControl)
     check.report(isIn(from, notIn: to, "one.txt"), "Ctrl+Z puts it back")
 
@@ -416,9 +421,10 @@ func checkSticks() {
         check.select(folder, file)
         check.press(7, .maskControl)
         check.show(stick)
+        let before = check.moves
         check.press(9, .maskControl)
         // The slowest Mac on GitHub needs more than 10 seconds for some of these.
-        check.report(soon(within: 40) { areIn(stick) && isEmpty(from) }, "a folder and a file move to \(format)")
+        check.report(soon(within: 40) { areIn(stick) && isEmpty(from) && check.moves > before }, "a folder and a file move to \(format)")
         check.press(6, .maskControl)
         check.report(soon(within: 40) { areIn(from) && isEmpty(stick) }, "and Ctrl+Z brings them back from \(format)")
     }
@@ -479,7 +485,7 @@ func checkDesktopAndRecents() {
     check.press(7, .maskControl)
     selectOnDesktop(first)
     check.press(9, .maskControl)
-    check.report(soon { isOnDesktop(second) && !isHere(second) }, "with a window open, a paste on the Desktop goes to the Desktop")
+    check.report(soon { isOnDesktop(second) && !isHere(second) && check.moves == 1 }, "with a window open, a paste on the Desktop goes to the Desktop")
     check.press(6, .maskControl)
     check.report(check.soonOffDesktop { isHere(second) && !isOnDesktop(second) }, "Ctrl+Z takes it off the Desktop again")
 
@@ -516,9 +522,13 @@ func checkCutWithCmd() {
     guard check.open(from) else { return }
     press(7, on: "one.txt", in: from, thenShow: to)
     check.press(9, .maskCommand)
-    check.report(soon { isThere(to, "one.txt") && !isThere(from, "one.txt") }, "Cmd+X and Cmd+V move a file")
+    check.report(soon { isThere(to, "one.txt") && !isThere(from, "one.txt") && check.moves == 1 }, "Cmd+X and Cmd+V move a file")
 
+    // Old Habits empties the clipboard after a paste. Only what comes after that is Finder's.
+    wait(0.5)
+    let clipboard = NSPasteboard.general.changeCount
     press(8, on: "one.txt", in: to, thenShow: from)
+    check.report(NSPasteboard.general.changeCount != clipboard, "Finder's own Cmd+C puts the file on the clipboard")
     check.press(9, .maskCommand)
     check.report(soon { isThere(to, "one.txt") && isThere(from, "one.txt") }, "after that, Cmd+C and Cmd+V copy as always")
 
